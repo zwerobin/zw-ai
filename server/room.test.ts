@@ -1,0 +1,156 @@
+// End-to-end test of the room server with DEV_AUTH (bearer = email) and the mock AI.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as Y from "yjs";
+import { WebsocketProvider } from "y-websocket";
+
+const PORT = 18000 + Math.floor(Math.random() * 1000);
+process.env.PORT = String(PORT);
+process.env.DEV_AUTH = "1";
+process.env.AI_MOCK = "1";
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "room-test-"));
+process.env.STATIC_DIR = join(process.env.DATA_DIR, "no-web");
+
+const BASE = `http://localhost:${PORT}`;
+const api = async (who: string, method: string, path: string, body?: unknown) => {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${who}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+
+/** Chat socket that collects events. */
+async function chat(who: string, roomId: string) {
+  const { body } = await api(who, "POST", `/rooms/${roomId}/ticket`);
+  const ws = new WebSocket(`ws://localhost:${PORT}/ws/chat/${roomId}?ticket=${body.ticket}`);
+  const events: any[] = [];
+  ws.onmessage = (e) => events.push(JSON.parse(String(e.data)));
+  await new Promise((r) => (ws.onopen = r));
+  const waitFor = async (pred: (e: any) => boolean, ms = 3000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const hit = events.find(pred);
+      if (hit) return hit;
+      await Bun.sleep(20);
+    }
+    throw new Error(`timeout waiting for event in ${JSON.stringify(events.map((e) => e.type))}`);
+  };
+  return { ws, events, waitFor, send: (text: string, toAI = true) => ws.send(JSON.stringify({ type: "send", text, toAI })) };
+}
+
+async function docClient(who: string, roomId: string) {
+  const { body } = await api(who, "POST", `/rooms/${roomId}/ticket`);
+  const doc = new Y.Doc();
+  const provider = new WebsocketProvider(`ws://localhost:${PORT}/ws/doc`, roomId, doc, { params: { ticket: body.ticket } });
+  await new Promise<void>((r) => provider.once("sync", () => r()));
+  return { doc, provider, text: () => doc.getXmlFragment("default").toString() };
+}
+
+const until = async (cond: () => boolean, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (cond()) return;
+    await Bun.sleep(20);
+  }
+  throw new Error("condition not met");
+};
+
+let roomId = "";
+const cleanup: (() => void)[] = [];
+
+beforeAll(async () => {
+  await import("./index");
+  // Ben and Eve have signed in once (so they can be invited).
+  await api("ben@x", "GET", "/me");
+  await api("eve@x", "GET", "/me");
+});
+afterAll(() => cleanup.forEach((f) => f()));
+
+test("rejects requests without login", async () => {
+  const res = await fetch(`${BASE}/api/rooms`);
+  expect(res.status).toBe(401);
+});
+
+test("anna creates a room and invites ben; eve can't see it", async () => {
+  const created = await api("anna@x", "POST", "/rooms", { name: "Angebot Kunde X" });
+  expect(created.status).toBe(201);
+  roomId = created.body.id;
+  const ben = (await api("anna@x", "GET", "/users")).body.find((u: any) => u.email === "ben@x");
+  expect((await api("anna@x", "POST", `/rooms/${roomId}/members`, { userId: ben.id })).status).toBe(200);
+  expect((await api("ben@x", "GET", "/rooms")).body.map((r: any) => r.id)).toContain(roomId);
+  expect((await api("eve@x", "GET", `/rooms/${roomId}`)).status).toBe(404);
+  expect((await api("eve@x", "POST", `/rooms/${roomId}/ticket`)).status).toBe(404);
+});
+
+test("websocket needs a valid ticket", async () => {
+  const res = await fetch(`${BASE}/ws/chat/${roomId}?ticket=forged`, { headers: { Upgrade: "websocket" } });
+  expect(res.status).toBe(401);
+});
+
+test("team message: everyone sees it, the AI stays quiet", async () => {
+  const anna = await chat("anna@x", roomId);
+  const ben = await chat("ben@x", roomId);
+  cleanup.push(() => anna.ws.close(), () => ben.ws.close());
+  await ben.waitFor((e) => e.type === "presence" && e.online.length === 2);
+  anna.send("Ben, schaust du dir die Preise an?", false);
+  const got = await ben.waitFor((e) => e.type === "message" && e.message.kind === "team");
+  expect(got.message.author.name).toBe("anna");
+  await Bun.sleep(300);
+  expect(ben.events.some((e) => e.type === "ai_status" && e.busy)).toBe(false);
+});
+
+test("AI request: streamed answer + document written live + version", async () => {
+  const anna = await chat("anna@x", roomId);
+  const ben = await chat("ben@x", roomId);
+  const benDoc = await docClient("ben@x", roomId);
+  cleanup.push(() => anna.ws.close(), () => ben.ws.close(), () => benDoc.provider.destroy());
+
+  anna.send("Schreib einen Entwurf für das Angebot");
+  await ben.waitFor((e) => e.type === "message" && e.message.kind === "ai_request");
+  await ben.waitFor((e) => e.type === "ai_delta");
+  const version = await ben.waitFor((e) => e.type === "version");
+  expect(version.version.author).toBe("KI");
+  const reply = await ben.waitFor((e) => e.type === "message" && e.message.kind === "ai");
+  expect(reply.message.text).toContain("Entwurf");
+  await until(() => benDoc.text().includes("Entwurf"));
+});
+
+test("manual edit by ben reaches anna live; save + restore versions", async () => {
+  const annaDoc = await docClient("anna@x", roomId);
+  const benDoc = await docClient("ben@x", roomId);
+  cleanup.push(() => annaDoc.provider.destroy(), () => benDoc.provider.destroy());
+
+  const p = new Y.XmlElement("paragraph");
+  p.insert(0, [new Y.XmlText("Preis: 100 Euro")]);
+  benDoc.doc.getXmlFragment("default").push([p]);
+  await until(() => annaDoc.text().includes("Preis: 100 Euro"));
+
+  const saved = await api("anna@x", "POST", `/rooms/${roomId}/versions`, { summary: "Mit Preis" });
+  expect(saved.status).toBe(201);
+  const versions = (await api("ben@x", "GET", `/rooms/${roomId}/versions`)).body;
+  const first = versions.at(-1); // the AI draft (without the price)
+  const restored = await api("ben@x", "POST", `/rooms/${roomId}/versions/${first.id}/restore`);
+  expect(restored.status).toBe(200);
+  await until(() => !annaDoc.text().includes("Preis: 100 Euro") && annaDoc.text().includes("Entwurf"));
+  const withPrice = (await api("ben@x", "GET", `/rooms/${roomId}/versions/${saved.body.id}`)).body;
+  expect(withPrice.html).toContain("Preis: 100 Euro");
+});
+
+test("removed member loses access", async () => {
+  const ben = (await api("anna@x", "GET", "/users")).body.find((u: any) => u.email === "ben@x");
+  expect((await api("ben@x", "DELETE", `/rooms/${roomId}`)).status).toBe(403);
+  expect((await api("anna@x", "DELETE", `/rooms/${roomId}/members/${ben.id}`)).status).toBe(200);
+  expect((await api("ben@x", "GET", `/rooms/${roomId}/messages`)).status).toBe(404);
+});
+
+test("AI HTML is sanitized by the editor schema before it is stored", async () => {
+  const { setDocHtml, getDocHtml } = await import("./docs");
+  setDocHtml(roomId, `<h1 onclick="alert(1)">Titel</h1><script>alert(2)</script><p><img src=x onerror="alert(3)">Text</p>`);
+  const html = getDocHtml(roomId);
+  expect(html).toContain("<h1>Titel</h1>");
+  expect(html).not.toMatch(/script|onerror|onclick|<img/);
+});

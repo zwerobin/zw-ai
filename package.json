@@ -1,0 +1,40 @@
+{
+  "name": "zworld-room",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:web": "vite",
+    "dev:server": "bun --watch server/index.ts",
+    "build": "vite build",
+    "start": "bun server/index.ts",
+    "test": "bun test server"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "^5.30.0",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-collaboration": "^3.35.1",
+    "@tiptap/extension-collaboration-caret": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/html": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "@tiptap/y-tiptap": "^3.3.1",
+    "jose": "^6.2.19",
+    "lib0": "^0.2.120",
+    "openai": "^7.66.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "y-protocols": "^1.0.7",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
