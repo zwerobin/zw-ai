@@ -2,6 +2,7 @@
 // answer and document versions are pushed to every member's browser.
 import { runAi, type ChatTurn } from "./ai";
 import type { AuthUser } from "./auth";
+import { config } from "./config";
 import { addMessage, addVersion, getRoom, getUser, membersOf, recentMessages, type Message, type Version } from "./db";
 import { getDocHtml, setDocHtml } from "./docs";
 
@@ -57,6 +58,7 @@ export function publicMessage(m: Message) {
     kind: m.kind,
     text: m.text,
     createdAt: m.created_at,
+    model: m.model ?? undefined,
     author: m.user_id ? { id: m.user_id, name: getUser(m.user_id)?.name ?? "?" } : null,
   };
 }
@@ -90,6 +92,8 @@ async function answer(roomId: string): Promise<void> {
   aiBusy.add(roomId);
   broadcast(roomId, { type: "ai_status", busy: true });
   const replyId = crypto.randomUUID();
+  // The room's chosen model, if it is still offered; otherwise the default.
+  const model = room.model && config.ai.models.includes(room.model) ? room.model : config.ai.models[0]!;
   try {
     const history: ChatTurn[] = recentMessages(roomId, HISTORY_LIMIT).map((m) => ({
       kind: m.kind,
@@ -98,6 +102,7 @@ async function answer(roomId: string): Promise<void> {
     }));
     const text = await runAi(
       {
+        model,
         roomName: room.name,
         participants: membersOf(roomId).map((u) => u.name),
         documentHtml: getDocHtml(roomId),
@@ -120,7 +125,7 @@ async function answer(roomId: string): Promise<void> {
         },
       }
     );
-    const msg = addMessage({ id: replyId, room_id: roomId, user_id: null, kind: "ai", text: text || "(keine Antwort)" });
+    const msg = addMessage({ id: replyId, room_id: roomId, user_id: null, kind: "ai", text: text || "(keine Antwort)", model });
     broadcast(roomId, { type: "message", message: publicMessage(msg) });
   } catch (e) {
     console.error("AI error:", e);

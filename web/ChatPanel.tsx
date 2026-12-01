@@ -39,6 +39,7 @@ export function ChatPanel({ chat, me }: { chat: RoomChat; me: User }) {
             <div className="meta">
               <strong>{m.author ? m.author.name : "KI"}</strong>
               {m.kind === "team" && <span className="badge">Nur Team</span>}
+              {m.kind === "ai" && m.model && <span className="model">{m.model}</span>}
               <span>{time(m.createdAt)}</span>
             </div>
             <div className="text">{m.text}</div>

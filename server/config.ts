@@ -15,7 +15,14 @@ export const config = {
   ai: {
     baseUrl: env("AI_BASE_URL"), // e.g. https://zw-ai.services.ai.azure.com/openai/v1
     apiKey: env("AI_API_KEY"),
-    model: env("AI_MODEL", "gpt-5-mini"),
+    /**
+     * Models users can choose per room (Azure deployment names, comma-separated;
+     * the first is the default). Only list models that are deployed in Azure.
+     */
+    models: (env("AI_MODELS") || env("AI_MODEL") || "gpt-5-mini")
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean),
     /** Local tests without Azure: deterministic fake answers. */
     mock: env("AI_MOCK") === "1",
   },

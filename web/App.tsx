@@ -89,6 +89,10 @@ function RoomView({ roomId, me, onLeft, onRenamed }: {
   const [members, setMembers] = useState<User[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
   const [inviting, setInviting] = useState(false);
+  const [models, setModels] = useState<{ models: string[]; default: string } | null>(null);
+  useEffect(() => {
+    api<{ models: string[]; default: string }>("GET", "/models").then(setModels);
+  }, []);
 
   const loadVersions = useCallback(
     () => api<Version[]>("GET", `/rooms/${roomId}/versions`).then(setVersions),
@@ -141,6 +145,22 @@ function RoomView({ roomId, me, onLeft, onRenamed }: {
           {room.name}
         </h1>
         <div className="people">
+          {models && (
+            <label className="model-select" title="Welche KI in diesem Raum antwortet (gilt für alle)">
+              KI-Modell
+              <select
+                value={room.model && models.models.includes(room.model) ? room.model : models.default}
+                onChange={(e) => api("PATCH", `/rooms/${roomId}`, { model: e.target.value })}
+                disabled={models.models.length < 2}
+              >
+                {models.models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {members.map((u) => (
             <span
               key={u.id}

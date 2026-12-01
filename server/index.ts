@@ -47,6 +47,9 @@ async function api(request: Request, path: string[]): Promise<Response> {
   // /api/me, /api/users
   if (path[0] === "me" && method === "GET") return json(user);
   if (path[0] === "users" && method === "GET") return json(db.listUsers());
+  if (path[0] === "models" && method === "GET") {
+    return json({ models: config.ai.models, default: config.ai.models[0] });
+  }
 
   if (path[0] !== "rooms") return fail(404, "Not found");
 
@@ -69,9 +72,17 @@ async function api(request: Request, path: string[]): Promise<Response> {
   if (!sub) {
     if (method === "GET") return json({ room, members: db.membersOf(roomId) });
     if (method === "PATCH") {
-      const name = String((await body()).name ?? "").trim().slice(0, 120);
-      if (!name) return fail(422, "Name fehlt");
-      db.renameRoom(roomId, name);
+      const b = await body();
+      if (b.model !== undefined) {
+        const model = String(b.model);
+        if (!config.ai.models.includes(model)) return fail(422, "Dieses Modell ist nicht freigegeben");
+        db.setRoomModel(roomId, model);
+      }
+      if (b.name !== undefined) {
+        const name = String(b.name).trim().slice(0, 120);
+        if (!name) return fail(422, "Name fehlt");
+        db.renameRoom(roomId, name);
+      }
       broadcast(roomId, { type: "room", room: db.getRoom(roomId) });
       return json(db.getRoom(roomId));
     }

@@ -11,6 +11,8 @@ export interface ChatTurn {
 }
 
 export interface AiContext {
+  /** Azure deployment to use */
+  model: string;
   roomName: string;
   participants: string[];
   documentHtml: string;
@@ -95,7 +97,7 @@ export async function runAi(ctx: AiContext, handlers: AiHandlers): Promise<strin
   // A tool call is followed by one more round for the closing chat message.
   for (let round = 0; round < 3; round++) {
     const stream = await client.chat.completions.create({
-      model: config.ai.model,
+      model: ctx.model,
       messages,
       tools: TOOLS,
       stream: true,

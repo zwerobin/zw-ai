@@ -41,15 +41,23 @@ CREATE INDEX IF NOT EXISTS versions_room ON versions(room_id, id);
 `);
 
 export interface User { id: string; name: string; email: string }
-export interface Room { id: string; name: string; created_by: string; created_at: number }
+export interface Room { id: string; name: string; created_by: string; created_at: number; model: string | null }
 export interface Message {
   id: string; room_id: string; user_id: string | null;
   kind: "ai_request" | "team" | "ai"; text: string; created_at: number;
+  /** AI answers: which model answered */
+  model?: string | null;
 }
 export interface Version {
   id: number; room_id: string; html: string; author_id: string | null;
   author_label: string; summary: string; created_at: number;
 }
+
+// Migrations for columns added later.
+const hasColumn = (table: string, column: string) =>
+  (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
+if (!hasColumn("rooms", "model")) db.exec("ALTER TABLE rooms ADD COLUMN model TEXT");
+if (!hasColumn("messages", "model")) db.exec("ALTER TABLE messages ADD COLUMN model TEXT");
 
 export const newId = () => crypto.randomUUID();
 
@@ -67,7 +75,7 @@ export const getUser = (id: string) =>
 
 // ---- rooms & members ----
 export function createRoom(name: string, creatorId: string): Room {
-  const room: Room = { id: newId(), name, created_by: creatorId, created_at: Date.now() };
+  const room: Room = { id: newId(), name, created_by: creatorId, created_at: Date.now(), model: null };
   db.transaction(() => {
     db.query("INSERT INTO rooms (id, name, created_by, created_at) VALUES (?, ?, ?, ?)")
       .run(room.id, room.name, room.created_by, room.created_at);
@@ -79,6 +87,8 @@ export function createRoom(name: string, creatorId: string): Room {
 export const getRoom = (id: string) => db.query("SELECT * FROM rooms WHERE id = ?").get(id) as Room | null;
 export const renameRoom = (id: string, name: string) =>
   db.query("UPDATE rooms SET name = ? WHERE id = ?").run(name, id);
+export const setRoomModel = (id: string, model: string) =>
+  db.query("UPDATE rooms SET model = ? WHERE id = ?").run(model, id);
 export const deleteRoom = (id: string) => db.query("DELETE FROM rooms WHERE id = ?").run(id);
 export const roomsOfUser = (userId: string) =>
   db.query(
@@ -101,8 +111,8 @@ export const removeMember = (roomId: string, userId: string) =>
 // ---- messages ----
 export function addMessage(m: Omit<Message, "id" | "created_at"> & { id?: string }): Message {
   const msg: Message = { ...m, id: m.id ?? newId(), created_at: Date.now() };
-  db.query("INSERT INTO messages (id, room_id, user_id, kind, text, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(msg.id, msg.room_id, msg.user_id, msg.kind, msg.text, msg.created_at);
+  db.query("INSERT INTO messages (id, room_id, user_id, kind, text, created_at, model) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(msg.id, msg.room_id, msg.user_id, msg.kind, msg.text, msg.created_at, msg.model ?? null);
   return msg;
 }
 export const recentMessages = (roomId: string, limit = 200) =>

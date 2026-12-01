@@ -1,12 +1,14 @@
 import { getToken } from "./auth";
 
 export interface User { id: string; name: string; email: string }
-export interface Room { id: string; name: string; created_by: string; created_at: number }
+export interface Room { id: string; name: string; created_by: string; created_at: number; model: string | null }
 export interface ChatMessage {
   id: string;
   kind: "ai_request" | "team" | "ai";
   text: string;
   createdAt: number;
+  /** AI answers: which model answered */
+  model?: string;
   author: { id: string; name: string } | null;
 }
 export interface Version { id: number; author: string; summary: string; createdAt: number }

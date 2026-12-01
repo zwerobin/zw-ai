@@ -10,6 +10,7 @@ Shared AI chat for several people plus a shared document, live:
   request; every AI change is a **version** (view / restore), plus
   "Version speichern" by hand.
 - **Rooms**: anyone creates rooms and invites colleagues; only members see a room.
+- **Model**: chosen per room from the models the admin offers (`AI_MODELS`); each AI answer shows its model.
 
 ```
 room/
@@ -43,9 +44,11 @@ room/
      --from-literal=ENTRA_TENANT_ID="<tenant id>" \
      --from-literal=ENTRA_CLIENT_ID="<client id>" \
      --from-literal=AI_BASE_URL="https://zw-ai.services.ai.azure.com/openai/v1" \
-     --from-literal=AI_API_KEY="<Azure OpenAI key>" \
-     --from-literal=AI_MODEL="gpt-5-mini"
+     --from-literal=AI_API_KEY="<Azure OpenAI key>"
    ```
+   Optional `AI_MODELS`: models users can pick per room, comma-separated Azure
+   deployment names (first = default), e.g. `--from-literal=AI_MODELS="gpt-5-mini,gpt-5"`.
+   Without it only `gpt-5-mini` is offered. Only list models deployed in Azure.
 5. Push to `main` → "Build Room Image" runs, then **Actions → Deploy Room**.
 
 ## Local development

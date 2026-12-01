@@ -154,3 +154,17 @@ test("AI HTML is sanitized by the editor schema before it is stored", async () =
   expect(html).toContain("<h1>Titel</h1>");
   expect(html).not.toMatch(/script|onerror|onclick|<img/);
 });
+
+test("model choice per room: only offered models, used for the AI answer", async () => {
+  const { config } = await import("./config");
+  config.ai.models.splice(0, config.ai.models.length, "gpt-5-mini", "gpt-5");
+  expect((await api("anna@x", "GET", "/models")).body).toEqual({ models: ["gpt-5-mini", "gpt-5"], default: "gpt-5-mini" });
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Modelltest" })).body;
+  expect((await api("anna@x", "PATCH", `/rooms/${room.id}`, { model: "claude-erfunden" })).status).toBe(422);
+  expect((await api("anna@x", "PATCH", `/rooms/${room.id}`, { model: "gpt-5" })).body.model).toBe("gpt-5");
+  const anna = await chat("anna@x", room.id);
+  cleanup.push(() => anna.ws.close());
+  anna.send("Hallo");
+  const reply = await anna.waitFor((e) => e.type === "message" && e.message.kind === "ai");
+  expect(reply.message.model).toBe("gpt-5");
+});
