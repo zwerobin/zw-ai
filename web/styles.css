@@ -1,5 +1,6 @@
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; }
+/* The app is exactly one screen high; chat list, chat and document each scroll on their own. */
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2933; background: #fff; }
 button { font: inherit; cursor: pointer; border: 1px solid #d0d5dd; background: #fff; border-radius: 8px; padding: 4px 10px; color: inherit; }
 button:hover { background: #f2f4f7; }
@@ -12,13 +13,13 @@ input { border: 1px solid #d0d5dd; border-radius: 8px; padding: 8px; width: 100%
 .new.big { margin-top: 12px; padding: 8px 16px; }
 
 /* ---- layout ---- */
-.app { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
-main { min-width: 0; height: 100%; }
+.app { display: grid; grid-template-columns: 260px 1fr; grid-template-rows: 100%; height: 100vh; height: 100dvh; overflow: hidden; }
+main { min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
 
 .sidebar { background: #f7f8fa; border-right: 1px solid #eaecf0; display: flex; flex-direction: column; padding: 12px; gap: 10px; min-height: 0; }
 .sidebar .brand { font-weight: 700; font-size: 16px; padding: 2px 6px; }
 .sidebar .new { text-align: left; background: #fff; }
-.sidebar nav { flex: 1; overflow: auto; }
+.sidebar nav { flex: 1; min-height: 0; overflow: auto; }
 .group { margin-bottom: 10px; }
 .group-label { font-size: 12px; color: #667085; padding: 4px 8px; }
 .item { display: flex; align-items: center; border-radius: 8px; }
@@ -30,16 +31,17 @@ main { min-width: 0; height: 100%; }
 .sidebar .me { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; }
 
 /* ---- chat ---- */
-.chatview { display: grid; grid-template-columns: 1fr; height: 100%; }
+.chatview { display: grid; grid-template-columns: 1fr; grid-template-rows: 100%; height: 100%; min-height: 0; overflow: hidden; }
 .chatview.with-doc { grid-template-columns: minmax(380px, 1fr) minmax(420px, 1.1fr); }
-.conversation { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.conversation { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.conversation header, .composer-wrap { flex-shrink: 0; }
 .conversation header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #f2f4f7; position: relative; }
 .conversation header h1 { font-size: 16px; font-weight: 600; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .people { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .avatar { width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; opacity: .45; }
 .avatar.online { opacity: 1; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #12b76a; }
 
-.messages { flex: 1; overflow: auto; }
+.messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .column { max-width: 820px; margin: 0 auto; padding: 24px 20px 12px; display: flex; flex-direction: column; gap: 18px; }
 .welcome { text-align: center; margin-top: 12vh; }
 .welcome h2 { font-size: 26px; margin: 0 0 8px; }
@@ -98,13 +100,14 @@ main { min-width: 0; height: 100%; }
 .offline { text-align: center; margin: 4px 0 0; font-size: 12px; color: #b42318; }
 
 /* ---- document ---- */
-.doc { display: flex; flex-direction: column; min-height: 0; background: #f7f8fa; border-left: 1px solid #eaecf0; }
+.doc { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: #f7f8fa; border-left: 1px solid #eaecf0; }
+.doc-head, .doc-bar { flex-shrink: 0; }
 .doc-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid #eaecf0; }
 .doc-head strong { flex: 1; }
 .doc-bar { padding: 6px 12px; border-bottom: 1px solid #eaecf0; background: #fff; }
 .toolbar { display: flex; gap: 4px; flex-wrap: wrap; }
 .toolbar button { padding: 2px 8px; font-size: 13px; }
-.doc-scroll { flex: 1; overflow: auto; padding: 20px; }
+.doc-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px; }
 .doc-content { background: #fff; max-width: 820px; margin: 0 auto; padding: 36px 44px; min-height: 100%; border-radius: 4px; box-shadow: 0 1px 3px rgba(16,24,40,.1); outline: none; }
 .doc-content table { border-collapse: collapse; width: 100%; margin: 12px 0; }
 .doc-content th, .doc-content td { border: 1px solid #d0d5dd; padding: 6px 8px; vertical-align: top; }

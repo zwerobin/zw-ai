@@ -43,6 +43,15 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
     loadVersions();
   }, [roomId, loadVersions]);
 
+  // Only the chat area scrolls. Follow new messages / the streaming answer
+  // only while the user is at the bottom (reading further up is not disturbed).
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+
   const chat = useRoomChat(roomId, {
     onVersion: () => {
       loadVersions();
@@ -55,6 +64,12 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
     },
     onRemoved: onLeft,
   });
+
+  const scrollKey = `${chat.messages.length}|${chat.streaming?.text.length ?? 0}|${chat.aiBusy}`;
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [scrollKey, room]);
 
   if (!room) return <div className="center">Lade …</div>;
   const shared = members.length > 1;
@@ -100,7 +115,7 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
           {sharing && <Share roomId={roomId} members={members} onDone={() => setSharing(false)} />}
         </header>
 
-        <div className="messages">
+        <div className="messages" ref={scroller} onScroll={onScroll}>
           <div className="column">
             {chat.messages.length === 0 && !chat.streaming && (
               <div className="welcome">
@@ -128,7 +143,6 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
               </div>
             )}
             {chat.aiBusy && !chat.streaming && <p className="hint thinking">Denkt nach …</p>}
-            <ScrollAnchor dep={`${chat.messages.length}|${chat.streaming?.text.length ?? 0}`} />
           </div>
         </div>
 
@@ -143,6 +157,7 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
           onToggleDoc={() => setDocOpen(!docOpen)}
           onModel={(m) => api("PATCH", `/rooms/${roomId}`, { model: m })}
           onSend={(text, toAI, fileIds) => {
+            atBottom.current = true; // own message: jump to it
             chat.send(text, toAI, fileIds);
             setTimeout(onListChanged, 300); // chat moves to the top of the list
           }}
@@ -163,11 +178,6 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   );
 }
 
-function ScrollAnchor({ dep }: { dep: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [dep]);
-  return <div ref={ref} />;
-}
 
 function MessageView({ m, roomId, me, shared, canRegenerate, onRegenerate }: {
   m: ChatMessage;
