@@ -1,6 +1,6 @@
 // End-to-end test of the room server with DEV_AUTH (bearer = email) and the mock AI.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Y from "yjs";
@@ -11,7 +11,11 @@ process.env.PORT = String(PORT);
 process.env.DEV_AUTH = "1";
 process.env.AI_MOCK = "1";
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "room-test-"));
-process.env.STATIC_DIR = join(process.env.DATA_DIR, "no-web");
+// Minimal web build for the tests (index page + a stub preview runtime).
+const STATIC = mkdtempSync(join(tmpdir(), "room-static-"));
+writeFileSync(join(STATIC, "index.html"), "<!doctype html><title>t</title>");
+writeFileSync(join(STATIC, "preview-runtime.js"), "window.ZW = { view3d() {} };");
+process.env.STATIC_DIR = STATIC;
 
 const BASE = `http://localhost:${PORT}`;
 const api = async (who: string, method: string, path: string, body?: unknown) => {
@@ -258,4 +262,26 @@ test("preview: AI builds a 3D model -> preview event, versions, linked from the 
   const full = (await api("anna@x", "GET", `/rooms/${room.id}/previews/${ev.preview.id}`)).body;
   expect(full.code).toContain("BoxGeometry");
   expect((await api("eve@x", "GET", `/rooms/${room.id}/previews/${ev.preview.id}`)).status).toBe(404);
+});
+
+
+test("security headers: strict CSP for the app, own no-network CSP for the preview frame", async () => {
+  const app = await fetch(`${BASE}/`);
+  const csp = app.headers.get("content-security-policy")!;
+  expect(csp).toContain("script-src 'self'");
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).not.toContain("unsafe-eval");
+  expect(app.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(app.headers.get("x-frame-options")).toBe("DENY");
+
+  const apiRes = await fetch(`${BASE}/api/me`, { headers: { Authorization: "Bearer anna@x" } });
+  expect(apiRes.headers.get("content-security-policy")).toContain("default-src 'none'");
+
+  const frame = await fetch(`${BASE}/preview-frame`);
+  expect(frame.status).toBe(200);
+  const fcsp = frame.headers.get("content-security-policy")!;
+  expect(fcsp).toContain("connect-src 'none'");
+  expect(fcsp).toContain("default-src 'none'");
+  expect(fcsp).toContain("frame-ancestors 'self'");
+  expect(await frame.text()).toContain("frame-ready");
 });

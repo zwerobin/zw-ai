@@ -8,6 +8,7 @@ import * as db from "./db";
 import { closeDocConnection, getDocHtml, getDocJson, handleDocMessage, openDocConnection, setDocHtml } from "./docs";
 import { fileName, toDocx } from "./export";
 import { extract, FileError, MAX_FILE_BYTES } from "./files";
+import { previewFrame, secure } from "./security";
 import {
   broadcast,
   DEFAULT_TITLE,
@@ -248,6 +249,9 @@ const server = Bun.serve<WsData, never>({
 
     if (pathname === "/healthz") return new Response("ok");
 
+    // Isolated page for AI-written 3D/HTML code (own strict CSP, see security.ts).
+    if (pathname === "/preview-frame") return secure(await previewFrame(), "preview");
+
     // /ws/chat/<roomId>?ticket=…  and  /ws/doc/<roomId>?ticket=…
     const ws = /^\/ws\/(chat|doc)\/([\w-]+)$/.exec(pathname);
     if (ws) {
@@ -263,15 +267,15 @@ const server = Bun.serve<WsData, never>({
 
     if (pathname.startsWith("/api/")) {
       try {
-        return await api(request, pathname.slice(5).split("/").filter(Boolean));
+        return secure(await api(request, pathname.slice(5).split("/").filter(Boolean)), "api");
       } catch (e) {
-        if (e instanceof AuthError) return fail(401, e.message);
+        if (e instanceof AuthError) return secure(fail(401, e.message), "api");
         console.error("API error:", e);
-        return fail(500, "Interner Fehler");
+        return secure(fail(500, "Interner Fehler"), "api");
       }
     }
 
-    return serveStatic(pathname);
+    return secure(await serveStatic(pathname), "app");
   },
   websocket: {
     open(ws: ServerWebSocket<WsData>) {

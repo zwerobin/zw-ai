@@ -267,6 +267,14 @@ async function runMock(ctx: AiContext, handlers: AiHandlers, signal: AbortSignal
     );
     return "(Mock) Testvorschau";
   }
+  if (/ansicht/i.test(request)) {
+    await handlers.createPreview(
+      "html",
+      "Testansicht",
+      `<!doctype html><html><head><title>t</title></head><body><h1 id="h">…</h1><script>document.getElementById("h").textContent = "THREE ist " + typeof THREE;</script></body></html>`
+    );
+    return "(Mock) Ansicht erstellt";
+  }
   if (/3d|würfel|modell/i.test(request)) {
     await handlers.createPreview(
       "3d",

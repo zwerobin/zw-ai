@@ -1,48 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Preview } from "./api";
 
 /**
  * Shows a 3D model / HTML view the AI built - in a fully isolated frame:
+ *  - its own page /preview-frame with its own Content-Security-Policy (from the
+ *    server): no network at all, so the code cannot send data anywhere
  *  - sandbox="allow-scripts" WITHOUT allow-same-origin: own opaque origin, no
  *    access to this app, its login, cookies or storage
- *  - Content-Security-Policy: no network at all (no fetch, no external
- *    scripts/images), so the code cannot send data anywhere
- *  - talks to the app only via postMessage (ready / error / STL data)
+ *  - the code is handed over via postMessage; messages are only accepted from
+ *    our own frame (ready / error / STL data)
  */
-const CSP = [
-  "default-src 'none'",
-  "script-src 'unsafe-inline' 'unsafe-eval'",
-  "style-src 'unsafe-inline'",
-  "img-src data: blob:",
-  "font-src data:",
-  "media-src data: blob:",
-  "connect-src 'none'",
-  "form-action 'none'",
-  "base-uri 'none'",
-].join("; ");
-
-let runtimePromise: Promise<string> | null = null;
-const loadRuntime = () =>
-  (runtimePromise ??= fetch("/preview-runtime.js").then((r) => {
-    if (!r.ok) throw new Error("Vorschau-Laufzeit nicht gefunden");
-    return r.text();
-  }));
-
-const inlineScript = (js: string) => `<script>${js.replace(/<\/script/gi, "<\\/script")}</script>`;
-const head = (runtime: string) =>
-  `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">${inlineScript(runtime)}`;
-
-function buildSrcdoc(kind: "3d" | "html", code: string, runtime: string): string {
-  if (kind === "3d") {
-    return `<!doctype html><html><head>${head(runtime)}<style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block}</style></head><body>${inlineScript(
-      `ZW.view3d(${JSON.stringify(code)})`
-    )}</body></html>`;
-  }
-  // HTML view: our CSP + runtime go first, before anything of the AI's page.
-  const m = /<head[^>]*>/i.exec(code);
-  return m ? code.replace(m[0], `${m[0]}${head(runtime)}`) : `<!doctype html><html><head>${head(runtime)}</head><body>${code}</body></html>`;
-}
-
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Modell";
 
 export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, onAskFix }: {
@@ -55,15 +22,11 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
 }) {
   const current = previews.find((p) => p.id === selectedId) ?? previews[0];
   const [code, setCode] = useState<string | null>(null);
-  const [runtime, setRuntime] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
-  useEffect(() => {
-    loadRuntime().then(setRuntime).catch((e) => setError(e.message));
-  }, []);
   useEffect(() => {
     if (!current) return;
     setCode(null);
@@ -74,16 +37,16 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
       .catch((e) => setError(e.message));
   }, [roomId, current?.id]);
 
-  const srcdoc = useMemo(
-    () => (current && code !== null && runtime ? buildSrcdoc(current.kind, code, runtime) : null),
-    [current?.kind, code, runtime]
-  );
 
   // Messages from the frame - only from OUR frame.
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== frame.current?.contentWindow) return;
       const d = ev.data;
+      // The empty frame is ready: hand over the code (once per frame).
+      if (d?.type === "frame-ready" && current && code !== null) {
+        frame.current?.contentWindow?.postMessage({ type: "load", kind: current.kind, code }, "*");
+      }
       if (d?.type === "error" && typeof d.message === "string") setError(d.message);
       if (d?.type === "ready" && d.size) {
         setInfo(`${d.meshes} ${d.meshes === 1 ? "Teil" : "Teile"} · ${Math.round(d.size.x)} × ${Math.round(d.size.y)} × ${Math.round(d.size.z)} mm`);
@@ -101,7 +64,7 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
     };
     addEventListener("message", onMessage);
     return () => removeEventListener("message", onMessage);
-  }, [current?.title]);
+  }, [current?.id, current?.kind, current?.title, code]);
 
   if (!current) return null;
   const post = (msg: unknown) => frame.current?.contentWindow?.postMessage(msg, "*");
@@ -159,14 +122,14 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
         </div>
       )}
       <div className="preview-frame">
-        {srcdoc ? (
+        {code !== null ? (
           <iframe
             ref={frame}
             key={`${current.id}`}
             title={current.title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
-            srcDoc={srcdoc}
+            src="/preview-frame"
           />
         ) : (
           <p className="hint center">Lade Vorschau …</p>

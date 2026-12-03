@@ -1,5 +1,6 @@
 # Collaboration room: web app (Vite) + server (Bun), bundled into one image.
-FROM oven/bun:1.3 AS build
+# Exact versions (updated via Dependabot pull requests, not silently on rebuild).
+FROM oven/bun:1.3.14 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -11,7 +12,7 @@ ENV VITE_ENTRA_CLIENT_ID=$VITE_ENTRA_CLIENT_ID VITE_ENTRA_TENANT_ID=$VITE_ENTRA_
 RUN bun run build \
  && bun build server/index.ts --target=bun --outfile=server.js --minify
 
-FROM oven/bun:1.3-slim
+FROM oven/bun:1.3.14-slim
 WORKDIR /app
 COPY --from=build /app/server.js ./server.js
 COPY --from=build /app/dist ./dist
