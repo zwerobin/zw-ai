@@ -1,7 +1,17 @@
 import { getToken } from "./auth";
 
 export interface User { id: string; name: string; email: string }
-export interface Room { id: string; name: string; created_by: string; created_at: number; model: string | null }
+export interface Room {
+  id: string;
+  name: string;
+  created_by: string;
+  created_at: number;
+  model: string | null;
+  /** only in the chat list */
+  last_activity?: number;
+  member_count?: number;
+}
+export interface FileMeta { id: string; name: string; mime: string; size: number; kind: "text" | "image" }
 export interface ChatMessage {
   id: string;
   kind: "ai_request" | "team" | "ai";
@@ -9,6 +19,7 @@ export interface ChatMessage {
   createdAt: number;
   /** AI answers: which model answered */
   model?: string;
+  files: FileMeta[];
   author: { id: string; name: string } | null;
 }
 export interface Version { id: number; author: string; summary: string; createdAt: number }
@@ -32,6 +43,29 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 
 export const wsUrl = (path: string) =>
   `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`;
+
+/** Upload one file into a chat (multipart). */
+export async function uploadFile(roomId: string, file: File): Promise<FileMeta> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`/api/rooms/${roomId}/files`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await getToken()}` },
+    body: form,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(data?.error ?? `Fehler ${res.status}`, res.status);
+  return data as FileMeta;
+}
+
+/** Image preview needs the login token, so it is fetched and shown as an object URL. */
+export async function fileObjectUrl(roomId: string, fileId: string): Promise<string> {
+  const res = await fetch(`/api/rooms/${roomId}/files/${fileId}`, {
+    headers: { Authorization: `Bearer ${await getToken()}` },
+  });
+  if (!res.ok) throw new ApiError(`Fehler ${res.status}`, res.status);
+  return URL.createObjectURL(await res.blob());
+}
 
 export const ticket = (roomId: string) =>
   api<{ ticket: string }>("POST", `/rooms/${roomId}/ticket`).then((r) => r.ticket);

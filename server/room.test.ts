@@ -168,3 +168,59 @@ test("model choice per room: only offered models, used for the AI answer", async
   const reply = await anna.waitFor((e) => e.type === "message" && e.message.kind === "ai");
   expect(reply.message.model).toBe("gpt-5");
 });
+
+async function upload(who: string, roomId: string, name: string, content: string) {
+  const form = new FormData();
+  form.append("file", new File([content], name));
+  const res = await fetch(`${BASE}/api/rooms/${roomId}/files`, { method: "POST", headers: { Authorization: `Bearer ${who}` }, body: form });
+  return { status: res.status, body: await res.json() };
+}
+
+test("new chat: untitled, AI names it after the first answer", async () => {
+  const created = await api("anna@x", "POST", "/rooms", {});
+  expect(created.body.name).toBe("Neuer Chat");
+  const c = await chat("anna@x", created.body.id);
+  cleanup.push(() => c.ws.close());
+  c.send("Wie plane ich eine Förderband Wartung richtig");
+  const renamed = await c.waitFor((e) => e.type === "room");
+  expect(renamed.room.name).toBe("Wie plane ich eine Förderband Wartung");
+});
+
+test("files: uploaded text is read by the AI; foreign/unsupported files are refused", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", {})).body;
+  const up = await upload("anna@x", room.id, "notizen.txt", "Liefertermin KW 12");
+  expect(up.status).toBe(201);
+  expect(up.body.kind).toBe("text");
+  expect((await upload("anna@x", room.id, "tool.exe", "MZ")).status).toBe(415);
+  expect((await upload("eve@x", room.id, "x.txt", "hi")).status).toBe(404);
+
+  const c = await chat("anna@x", room.id);
+  cleanup.push(() => c.ws.close());
+  c.ws.send(JSON.stringify({ type: "send", text: "Was steht in der Datei?", toAI: true, fileIds: [up.body.id] }));
+  const req = await c.waitFor((e) => e.type === "message" && e.message.kind === "ai_request");
+  expect(req.message.files[0].name).toBe("notizen.txt");
+  const reply = await c.waitFor((e) => e.type === "message" && e.message.kind === "ai");
+  expect(reply.message.text).toContain("Liefertermin KW 12");
+});
+
+test("stop keeps the partial answer; regenerate replaces the last answer", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", {})).body;
+  const c = await chat("anna@x", room.id);
+  cleanup.push(() => c.ws.close());
+  c.send("Antworte langsam");
+  await c.waitFor((e) => e.type === "ai_delta");
+  c.ws.send(JSON.stringify({ type: "stop" }));
+  const stopped = await c.waitFor((e) => e.type === "message" && e.message.kind === "ai");
+  expect(stopped.message.text).toContain("abgebrochen");
+
+  c.ws.send(JSON.stringify({ type: "regenerate" }));
+  const deleted = await c.waitFor((e) => e.type === "deleted");
+  expect(deleted.id).toBe(stopped.message.id);
+  // the regenerated answer is the slow one again: stop it as well
+  await c.waitFor((e) => e.type === "ai_status" && e.busy && c.events.indexOf(e) > c.events.indexOf(deleted));
+  c.ws.send(JSON.stringify({ type: "stop" }));
+  const again = await c.waitFor((e) => e.type === "message" && e.message.kind === "ai" && e.message.id !== stopped.message.id);
+  expect(again.message.text).toContain("abgebrochen");
+  const history = (await api("anna@x", "GET", `/rooms/${room.id}/messages`)).body;
+  expect(history.filter((m: any) => m.kind === "ai").length).toBe(1);
+});

@@ -8,7 +8,9 @@ export interface RoomChat {
   aiBusy: boolean;
   online: { id: string; name: string }[];
   connected: boolean;
-  send(text: string, toAI: boolean): void;
+  send(text: string, toAI: boolean, fileIds?: string[]): void;
+  stop(): void;
+  regenerate(): void;
 }
 
 interface Callbacks {
@@ -55,6 +57,9 @@ export function useRoomChat(roomId: string, callbacks: Callbacks): RoomChat {
               setMessages((m) => (m.some((x) => x.id === ev.message.id) ? m : [...m, ev.message]));
               if (ev.message.kind === "ai") setStreaming((s) => (s?.id === ev.message.id ? null : s));
               break;
+            case "deleted":
+              setMessages((m) => m.filter((x) => x.id !== ev.id));
+              break;
             case "ai_delta":
               setStreaming((s) => (s && s.id === ev.id ? { id: ev.id, text: s.text + ev.delta } : { id: ev.id, text: ev.delta }));
               break;
@@ -98,9 +103,11 @@ export function useRoomChat(roomId: string, callbacks: Callbacks): RoomChat {
     };
   }, [roomId]);
 
-  const send = useCallback((text: string, toAI: boolean) => {
-    socket.current?.send(JSON.stringify({ type: "send", text, toAI }));
+  const send = useCallback((text: string, toAI: boolean, fileIds: string[] = []) => {
+    socket.current?.send(JSON.stringify({ type: "send", text, toAI, fileIds }));
   }, []);
+  const stop = useCallback(() => socket.current?.send(JSON.stringify({ type: "stop" })), []);
+  const regenerate = useCallback(() => socket.current?.send(JSON.stringify({ type: "regenerate" })), []);
 
-  return { messages, streaming, aiBusy, online, connected, send };
+  return { messages, streaming, aiBusy, online, connected, send, stop, regenerate };
 }

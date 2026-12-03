@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS versions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS versions_room ON versions(room_id, id);
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('text','image')), text TEXT, data BLOB, created_at INTEGER NOT NULL
+);
 `);
 
 export interface User { id: string; name: string; email: string }
@@ -47,6 +52,12 @@ export interface Message {
   kind: "ai_request" | "team" | "ai"; text: string; created_at: number;
   /** AI answers: which model answered */
   model?: string | null;
+  /** user messages: attached file ids (JSON array) */
+  attachments?: string | null;
+}
+export interface FileRecord {
+  id: string; room_id: string; user_id: string; name: string; mime: string; size: number;
+  kind: "text" | "image"; text: string | null; data: Uint8Array | null; created_at: number;
 }
 export interface Version {
   id: number; room_id: string; html: string; author_id: string | null;
@@ -58,6 +69,7 @@ const hasColumn = (table: string, column: string) =>
   (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
 if (!hasColumn("rooms", "model")) db.exec("ALTER TABLE rooms ADD COLUMN model TEXT");
 if (!hasColumn("messages", "model")) db.exec("ALTER TABLE messages ADD COLUMN model TEXT");
+if (!hasColumn("messages", "attachments")) db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT");
 
 export const newId = () => crypto.randomUUID();
 
@@ -90,11 +102,15 @@ export const renameRoom = (id: string, name: string) =>
 export const setRoomModel = (id: string, model: string) =>
   db.query("UPDATE rooms SET model = ? WHERE id = ?").run(model, id);
 export const deleteRoom = (id: string) => db.query("DELETE FROM rooms WHERE id = ?").run(id);
+/** Chats of a person, most recently active first (with member count for the "shared" icon). */
 export const roomsOfUser = (userId: string) =>
   db.query(
-    `SELECT r.* FROM rooms r JOIN members m ON m.room_id = r.id
-     WHERE m.user_id = ? ORDER BY r.created_at DESC`
-  ).all(userId) as Room[];
+    `SELECT r.*,
+       COALESCE((SELECT MAX(created_at) FROM messages WHERE room_id = r.id), r.created_at) AS last_activity,
+       (SELECT COUNT(*) FROM members WHERE room_id = r.id) AS member_count
+     FROM rooms r JOIN members m ON m.room_id = r.id
+     WHERE m.user_id = ? ORDER BY last_activity DESC`
+  ).all(userId) as (Room & { last_activity: number; member_count: number })[];
 export const isMember = (roomId: string, userId: string) =>
   !!db.query("SELECT 1 FROM members WHERE room_id = ? AND user_id = ?").get(roomId, userId);
 export const membersOf = (roomId: string) =>
@@ -111,10 +127,31 @@ export const removeMember = (roomId: string, userId: string) =>
 // ---- messages ----
 export function addMessage(m: Omit<Message, "id" | "created_at"> & { id?: string }): Message {
   const msg: Message = { ...m, id: m.id ?? newId(), created_at: Date.now() };
-  db.query("INSERT INTO messages (id, room_id, user_id, kind, text, created_at, model) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(msg.id, msg.room_id, msg.user_id, msg.kind, msg.text, msg.created_at, msg.model ?? null);
+  db.query(
+    "INSERT INTO messages (id, room_id, user_id, kind, text, created_at, model, attachments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ).run(msg.id, msg.room_id, msg.user_id, msg.kind, msg.text, msg.created_at, msg.model ?? null, msg.attachments ?? null);
   return msg;
 }
+export const lastMessage = (roomId: string) =>
+  db.query("SELECT * FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT 1").get(roomId) as Message | null;
+export const deleteMessage = (id: string) => db.query("DELETE FROM messages WHERE id = ?").run(id);
+export const countMessages = (roomId: string, kind: Message["kind"]) =>
+  (db.query("SELECT COUNT(*) AS n FROM messages WHERE room_id = ? AND kind = ?").get(roomId, kind) as { n: number }).n;
+
+// ---- files ----
+export function addFile(f: Omit<FileRecord, "id" | "created_at">): FileRecord {
+  const file: FileRecord = { ...f, id: newId(), created_at: Date.now() };
+  db.query(
+    "INSERT INTO files (id, room_id, user_id, name, mime, size, kind, text, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).run(file.id, file.room_id, file.user_id, file.name, file.mime, file.size, file.kind, file.text, file.data, file.created_at);
+  return file;
+}
+export const getFile = (roomId: string, id: string) =>
+  db.query("SELECT * FROM files WHERE room_id = ? AND id = ?").get(roomId, id) as FileRecord | null;
+export const fileMeta = (roomId: string, id: string) =>
+  db.query("SELECT id, name, mime, size, kind FROM files WHERE room_id = ? AND id = ?").get(roomId, id) as
+    | Pick<FileRecord, "id" | "name" | "mime" | "size" | "kind">
+    | null;
 export const recentMessages = (roomId: string, limit = 200) =>
   (db.query("SELECT * FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?")
     .all(roomId, limit) as Message[]).reverse();

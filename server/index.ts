@@ -6,7 +6,19 @@ import { AuthError, bearer, verifyToken, type AuthUser } from "./auth";
 import { assertConfig, config } from "./config";
 import * as db from "./db";
 import { closeDocConnection, getDocHtml, handleDocMessage, openDocConnection, setDocHtml } from "./docs";
-import { broadcast, handleSend, joinRoom, kickFromRoom, leaveRoom, publicMessage, publicVersion } from "./live";
+import { extract, FileError, MAX_FILE_BYTES } from "./files";
+import {
+  broadcast,
+  DEFAULT_TITLE,
+  handleSend,
+  joinRoom,
+  kickFromRoom,
+  leaveRoom,
+  publicMessage,
+  publicVersion,
+  regenerate,
+  stopAi,
+} from "./live";
 
 assertConfig();
 
@@ -57,8 +69,8 @@ async function api(request: Request, path: string[]): Promise<Response> {
   if (path.length === 1) {
     if (method === "GET") return json(db.roomsOfUser(user.id));
     if (method === "POST") {
-      const name = String((await body()).name ?? "").trim().slice(0, 120);
-      if (!name) return fail(422, "Name fehlt");
+      // New chats start untitled; the AI names them after the first answer.
+      const name = String((await body()).name ?? "").trim().slice(0, 120) || DEFAULT_TITLE;
       return json(db.createRoom(name, user.id), 201);
     }
     return fail(405, "Method not allowed");
@@ -118,6 +130,42 @@ async function api(request: Request, path: string[]): Promise<Response> {
   }
 
   if (sub === "messages" && method === "GET") return json(db.recentMessages(roomId).map(publicMessage));
+
+  if (sub === "files") {
+    if (method === "POST" && !path[3]) {
+      const length = Number(request.headers.get("content-length") ?? 0);
+      if (length > MAX_FILE_BYTES + 64 * 1024) return fail(413, "Datei ist größer als 15 MB");
+      const form = await request.formData().catch(() => null);
+      const file = form?.get("file");
+      if (!(file instanceof File)) return fail(422, "Keine Datei");
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const x = await extract(file.name, bytes);
+        const rec = db.addFile({
+          room_id: roomId,
+          user_id: user.id,
+          name: file.name.slice(0, 200),
+          mime: x.mime,
+          size: bytes.byteLength,
+          kind: x.kind,
+          text: x.text ?? null,
+          data: x.data ?? null,
+        });
+        return json({ id: rec.id, name: rec.name, mime: rec.mime, size: rec.size, kind: rec.kind }, 201);
+      } catch (e) {
+        if (e instanceof FileError) return fail(e.status, e.message);
+        throw e;
+      }
+    }
+    // Image preview (members only; served with the sniffed type, never as HTML).
+    if (method === "GET" && path[3]) {
+      const f = db.getFile(roomId, path[3]);
+      if (!f || f.kind !== "image" || !f.data) return fail(404, "Datei nicht gefunden");
+      return new Response(new Uint8Array(f.data), {
+        headers: { "Content-Type": f.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600" },
+      });
+    }
+  }
 
   if (sub === "versions") {
     const versionId = path[3] ? Number(path[3]) : undefined;
@@ -222,7 +270,12 @@ const server = Bun.serve<WsData, never>({
         return;
       }
       if (event?.type === "send" && typeof event.text === "string") {
-        handleSend(ws.data.roomId, ws.data.user, event.text, event.toAI !== false);
+        const fileIds = Array.isArray(event.fileIds) ? event.fileIds.filter((x: unknown) => typeof x === "string") : [];
+        handleSend(ws.data.roomId, ws.data.user, event.text, event.toAI !== false, fileIds);
+      } else if (event?.type === "stop") {
+        stopAi(ws.data.roomId);
+      } else if (event?.type === "regenerate") {
+        regenerate(ws.data.roomId);
       }
     },
     close(ws: ServerWebSocket<WsData>) {

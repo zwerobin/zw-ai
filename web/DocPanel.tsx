@@ -16,11 +16,12 @@ export const colorOf = (s: string) => {
 };
 
 /** Shared document of a room: live co-editing; the AI writes into it on the server. */
-export function DocPanel({ roomId, me, versions, onVersionsChange }: {
+export function DocPanel({ roomId, me, versions, onVersionsChange, onClose }: {
   roomId: string;
   me: User;
   versions: Version[];
   onVersionsChange(): void;
+  onClose(): void;
 }) {
   // One Yjs document + connection per room. The ticket is short-lived, so a
   // fresh one is fetched whenever the connection drops.
@@ -71,10 +72,14 @@ export function DocPanel({ roomId, me, versions, onVersionsChange }: {
 
   return (
     <section className="doc">
-      <div className="doc-bar">
-        {editor && <Toolbar editor={editor} />}
+      <div className="doc-head">
+        <strong>📄 Dokument</strong>
         <Versions roomId={roomId} versions={versions} onChange={onVersionsChange} />
+        <button className="icon" onClick={onClose} title="Dokument ausblenden">
+          ✕
+        </button>
       </div>
+      <div className="doc-bar">{editor && <Toolbar editor={editor} />}</div>
       {!synced && <p className="hint">Dokument wird geladen …</p>}
       <EditorContent editor={editor} className="doc-scroll" />
     </section>

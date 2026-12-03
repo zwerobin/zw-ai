@@ -1,16 +1,18 @@
-# ZW Raum – collaboration room
+# ZW KI – AI chat with a document window
 
-Shared AI chat for several people plus a shared document, live:
+A normal AI chat (like ChatGPT/Claude) with extras:
 
-- **Chat** (left): everyone sees everything in real time. Messages go to the AI;
-  "Nur Team" messages are for colleagues only (the AI does not answer, but reads
-  them as context).
-- **Document** (right): formatted text (headings, lists, tables), edited by
-  everyone at the same time (Yjs/TipTap). The AI writes and revises it on
-  request; every AI change is a **version** (view / restore), plus
-  "Version speichern" by hand.
-- **Rooms**: anyone creates rooms and invites colleagues; only members see a room.
-- **Model**: chosen per room from the models the admin offers (`AI_MODELS`); each AI answer shows its model.
+- **Chats** (left, grouped by day): "Neuer Chat", automatic titles, rename/delete.
+- **Answers** formatted (headings, lists, tables, code) with copy; **stop** a
+  running answer, **regenerate** the last one.
+- **Model** picker in the input box (per chat, from `AI_MODELS`).
+- **Files** (📎, drag & drop, paste): PDF, Word (.docx), Excel (.xlsx), text/CSV
+  are read; images (PNG/JPG/GIF/WebP) are shown to the model. Max 15 MB.
+- **Document** (📄, right side): formatted text, edited by hand and written by
+  the AI on request (opens automatically then). Every AI change is a version
+  (view/restore), plus "Version speichern".
+- **Share** a chat with colleagues: they see everything live and write along;
+  "Nur Team" messages are for the people only (the AI does not answer).
 
 ```
 room/
@@ -59,7 +61,7 @@ DEV_AUTH=1 AI_MOCK=1 bun run dev:server
 # web app, logged in as a test user:
 VITE_DEV_USER=anna@x bun run dev:web     # http://localhost:5173
 ```
-Tests: `bun test server` (end-to-end: rooms, chat, AI, live document, versions).
+Tests: `bun test server` (end-to-end: chats, sharing, AI, files, stop/regenerate, titles, live document, versions).
 
 ## Known limits (first version)
 - Invite: only colleagues who have opened the room once (directory search via

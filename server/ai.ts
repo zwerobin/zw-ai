@@ -1,19 +1,30 @@
-// The AI participant of a room: answers in the chat (streamed) and writes the
-// shared document via the write_document tool. Uses the company's Azure model
-// (OpenAI-compatible v1 endpoint).
+// The AI of a chat: answers (streamed, stoppable), sees attached files
+// (text + images) and can write the chat's document via write_document.
+// Uses the company's Azure models (OpenAI-compatible v1 endpoint).
 import OpenAI from "openai";
 import { config } from "./config";
+
+export interface TurnFile {
+  name: string;
+  kind: "text" | "image";
+  text?: string;
+  /** data: URL for images */
+  dataUrl?: string;
+}
 
 export interface ChatTurn {
   kind: "ai_request" | "team" | "ai";
   author: string;
   text: string;
+  /** only filled for recent turns (older files are mentioned by name only) */
+  files?: TurnFile[];
+  fileNames?: string[];
 }
 
 export interface AiContext {
   /** Azure deployment to use */
   model: string;
-  roomName: string;
+  title: string;
   participants: string[];
   documentHtml: string;
   history: ChatTurn[];
@@ -21,9 +32,12 @@ export interface AiContext {
 
 export interface AiHandlers {
   onDelta(text: string): void;
-  /** Replaces the shared document; returns when applied. */
+  /** Replaces the chat's document; returns when applied. */
   writeDocument(html: string, summary: string): Promise<void>;
 }
+
+type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+type Part = OpenAI.Chat.Completions.ChatCompletionContentPart;
 
 const client =
   config.ai.mock || !config.ai.baseUrl
@@ -38,22 +52,23 @@ const today = () =>
   new Intl.DateTimeFormat("de-DE", { dateStyle: "full", timeZone: "Europe/Berlin" }).format(new Date());
 
 function systemPrompt(ctx: AiContext): string {
+  const shared = ctx.participants.length > 1;
   return [
-    `Du bist der KI-Assistent im gemeinsamen Raum „${ctx.roomName}" der Firma. Heute ist ${today()}.`,
-    `Teilnehmer: ${ctx.participants.join(", ")}. Nachrichten erscheinen als „Name: Text".`,
-    `Nachrichten mit dem Präfix [Nur Team] sind Gespräche zwischen den Menschen: Du antwortest nicht darauf, ` +
-      `nutzt sie aber als Kontext.`,
-    `Zum Raum gehört ein gemeinsames Dokument (rechts neben dem Chat), das alle sehen und bearbeiten können.`,
-    `Wenn jemand das Dokument erstellen oder ändern möchte, rufe write_document mit dem VOLLSTÄNDIGEN neuen ` +
-      `Inhalt als HTML auf (erlaubt: h1-h3, p, strong, em, ul, ol, li, table, tr, th, td, blockquote, hr, code). ` +
-      `Übernimm alle Teile, die nicht geändert werden sollen, unverändert - auch Änderungen, die Teilnehmer von ` +
-      `Hand gemacht haben. Schreibe danach im Chat kurz, was du geändert hast; wiederhole das Dokument nicht im Chat.`,
-    `Erfinde keine Preise, Termine, Zusagen oder Fakten. Was du nicht weißt, markiere im Dokument mit [OFFEN: …].`,
-    `Antworte auf Deutsch, klar und knapp.`,
+    `Du bist der KI-Assistent der Firma. Heute ist ${today()}. Antworte auf Deutsch (außer man schreibt dir in einer anderen Sprache), klar und hilfreich; formatiere mit Markdown (Überschriften, Listen, Tabellen, Code), wo es hilft.`,
+    shared
+      ? `Dieser Chat ist geteilt. Teilnehmer: ${ctx.participants.join(", ")}. Nachrichten erscheinen als „Name: Text". ` +
+        `Nachrichten mit [Nur Team] sind Gespräche zwischen den Menschen: Du antwortest nicht darauf, nutzt sie aber als Kontext.`
+      : `Nachrichten erscheinen als „Name: Text".`,
+    `Zum Chat gehört ein Dokument (Fenster rechts), das die Nutzer sehen und von Hand bearbeiten können. ` +
+      `Nutze es für längere Ausarbeitungen, die man weiterbearbeiten will (z. B. Angebote, Konzepte, Berichte, Texte), oder wenn man dich darum bittet. ` +
+      `Normale Fragen beantwortest du direkt im Chat.`,
+    `Um das Dokument zu schreiben oder zu ändern, rufe write_document mit dem VOLLSTÄNDIGEN neuen Inhalt als HTML auf ` +
+      `(erlaubt: h1-h3, p, strong, em, ul, ol, li, table, tr, th, td, blockquote, hr, code). Übernimm Teile, die nicht ` +
+      `geändert werden sollen, unverändert - auch Änderungen, die Nutzer von Hand gemacht haben. Schreibe danach im Chat ` +
+      `kurz, was du geändert hast; wiederhole das Dokument nicht im Chat.`,
+    `Erfinde keine Preise, Termine, Zusagen oder Fakten. Was du nicht weißt, markiere mit [OFFEN: …].`,
     ``,
-    ctx.documentHtml
-      ? `Aktuelles Dokument (HTML):\n${ctx.documentHtml}`
-      : `Das Dokument ist noch leer.`,
+    ctx.documentHtml ? `Aktueller Inhalt des Dokuments (HTML):\n${ctx.documentHtml}` : `Das Dokument ist noch leer.`,
   ].join("\n");
 }
 
@@ -63,7 +78,7 @@ const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     function: {
       name: "write_document",
       description:
-        "Replaces the shared document with new content. Always pass the COMPLETE document, not only the changed part.",
+        "Replaces the chat's document with new content. Always pass the COMPLETE document, not only the changed part.",
       parameters: {
         type: "object",
         properties: {
@@ -76,32 +91,39 @@ const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   },
 ];
 
-function historyMessages(ctx: AiContext): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
-  return ctx.history.map((turn) =>
-    turn.kind === "ai"
-      ? { role: "assistant", content: turn.text }
-      : { role: "user", content: `${turn.kind === "team" ? "[Nur Team] " : ""}${turn.author}: ${turn.text}` }
-  );
+function userContent(turn: ChatTurn): string | Part[] {
+  let text = `${turn.kind === "team" ? "[Nur Team] " : ""}${turn.author}: ${turn.text}`;
+  for (const f of turn.files ?? []) {
+    if (f.kind === "text") text += `\n\n[Angehängte Datei: ${f.name}]\n<<<\n${f.text ?? ""}\n>>>`;
+  }
+  const older = (turn.fileNames ?? []).filter((n) => !turn.files?.some((f) => f.name === n));
+  if (older.length) text += `\n\n[Angehängt (Inhalt nicht mehr im Kontext): ${older.join(", ")}]`;
+  const images = (turn.files ?? []).filter((f) => f.kind === "image" && f.dataUrl);
+  if (!images.length) return text;
+  return [
+    { type: "text", text },
+    ...images.map((f) => ({ type: "image_url" as const, image_url: { url: f.dataUrl! } })),
+  ];
 }
 
-/** Runs the AI for the latest request; returns the final chat text. */
-export async function runAi(ctx: AiContext, handlers: AiHandlers): Promise<string> {
-  if (!client) return runMock(ctx, handlers);
+const historyMessages = (ctx: AiContext): Msg[] =>
+  ctx.history.map((turn) =>
+    turn.kind === "ai" ? { role: "assistant", content: turn.text } : { role: "user", content: userContent(turn) }
+  );
 
-  const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-    { role: "system", content: systemPrompt(ctx) },
-    ...historyMessages(ctx),
-  ];
+/** Runs the AI for the latest request; returns the chat text. Abort via signal (stop button). */
+export async function runAi(ctx: AiContext, handlers: AiHandlers, signal: AbortSignal): Promise<string> {
+  if (!client) return runMock(ctx, handlers, signal);
+
+  const messages: Msg[] = [{ role: "system", content: systemPrompt(ctx) }, ...historyMessages(ctx)];
   let text = "";
 
   // A tool call is followed by one more round for the closing chat message.
   for (let round = 0; round < 3; round++) {
-    const stream = await client.chat.completions.create({
-      model: ctx.model,
-      messages,
-      tools: TOOLS,
-      stream: true,
-    });
+    const stream = await client.chat.completions.create(
+      { model: ctx.model, messages, tools: TOOLS, stream: true },
+      { signal }
+    );
     let roundText = "";
     const calls = new Map<number, { id: string; name: string; args: string }>();
     for await (const chunk of stream) {
@@ -152,16 +174,50 @@ export async function runAi(ctx: AiContext, handlers: AiHandlers): Promise<strin
   return text.trim();
 }
 
+/** Short title for a new chat from its first request. */
+export async function generateTitle(model: string, firstRequest: string): Promise<string> {
+  const fallback = firstRequest.replace(/\s+/g, " ").trim().split(" ").slice(0, 6).join(" ").slice(0, 60);
+  if (!client) return fallback || "Neuer Chat";
+  try {
+    const res = await client.chat.completions.create({
+      model,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Gib einen kurzen, aussagekräftigen Titel (2-6 Wörter, ohne Anführungszeichen und ohne Punkt) für einen Chat zurück, der mit der folgenden Nachricht beginnt. Nur den Titel.",
+        },
+        { role: "user", content: firstRequest.slice(0, 2000) },
+      ],
+    });
+    const title = (res.choices[0]?.message?.content ?? "").replace(/["„“]/g, "").trim().slice(0, 60);
+    return title || fallback || "Neuer Chat";
+  } catch {
+    return fallback || "Neuer Chat";
+  }
+}
+
 /** AI_MOCK=1: predictable behaviour for local development and tests. */
-async function runMock(ctx: AiContext, handlers: AiHandlers): Promise<string> {
+async function runMock(ctx: AiContext, handlers: AiHandlers, signal: AbortSignal): Promise<string> {
   const last = ctx.history.filter((t) => t.kind === "ai_request").at(-1);
   const request = last?.text ?? "";
-  let reply = `(Mock) ${last?.author ?? "?"}, du hast geschrieben: ${request}`;
+  if (/langsam/i.test(request)) {
+    // for stop tests: streams slowly until aborted
+    let out = "";
+    for (let i = 0; i < 100 && !signal.aborted; i++) {
+      handlers.onDelta("… ");
+      out += "… ";
+      await Bun.sleep(50);
+    }
+    return out;
+  }
+  const files = last?.files?.map((f) => `${f.name}${f.kind === "text" ? ` („${(f.text ?? "").slice(0, 30)}")` : " (Bild)"}`);
+  let reply = `**(Mock)** ${last?.author ?? "?"}: ${request}${files?.length ? `\n\nDateien: ${files.join(", ")}` : ""}`;
   if (/dokument|entwurf|schreib/i.test(request)) {
     await handlers.writeDocument(`<h1>Entwurf</h1><p>${escapeHtml(request)}</p>`, "Entwurf erstellt");
     reply = "(Mock) Ich habe einen Entwurf ins Dokument geschrieben.";
   }
-  for (const part of reply.match(/.{1,12}/g) ?? []) handlers.onDelta(part);
+  for (const part of reply.match(/.{1,12}/gs) ?? []) handlers.onDelta(part);
   return reply;
 }
 
