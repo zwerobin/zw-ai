@@ -168,6 +168,7 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
       {docOpen && (
         <DocPanel
           roomId={roomId}
+          title={room.name}
           me={me}
           versions={versions}
           onVersionsChange={loadVersions}

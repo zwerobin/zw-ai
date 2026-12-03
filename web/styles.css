@@ -127,3 +127,5 @@ main { min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
 .modal-body { background: #f7f8fa; width: min(900px, 92vw); max-height: 88vh; overflow: auto; border-radius: 10px; padding: 12px; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
 .modal-head div { display: flex; gap: 6px; }
+.menu { width: 300px; display: flex; flex-direction: column; gap: 2px; }
+.menu .row { text-align: left; border: none; display: flex; flex-direction: column; align-items: flex-start; padding: 6px 8px; }

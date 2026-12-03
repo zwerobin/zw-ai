@@ -5,7 +5,8 @@ import type { ServerWebSocket } from "bun";
 import { AuthError, bearer, verifyToken, type AuthUser } from "./auth";
 import { assertConfig, config } from "./config";
 import * as db from "./db";
-import { closeDocConnection, getDocHtml, handleDocMessage, openDocConnection, setDocHtml } from "./docs";
+import { closeDocConnection, getDocHtml, getDocJson, handleDocMessage, openDocConnection, setDocHtml } from "./docs";
+import { fileName, toDocx } from "./export";
 import { extract, FileError, MAX_FILE_BYTES } from "./files";
 import {
   broadcast,
@@ -130,6 +131,19 @@ async function api(request: Request, path: string[]): Promise<Response> {
   }
 
   if (sub === "messages" && method === "GET") return json(db.recentMessages(roomId).map(publicMessage));
+
+  // Word download of the current document.
+  if (sub === "export.docx" && method === "GET") {
+    const bytes = await toDocx(getDocJson(roomId), room.name);
+    const name = fileName(room.name, "docx");
+    return new Response(new Uint8Array(bytes), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Content-Disposition": `attachment; filename="document.docx"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
 
   if (sub === "files") {
     if (method === "POST" && !path[3]) {

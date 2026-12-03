@@ -224,3 +224,22 @@ test("stop keeps the partial answer; regenerate replaces the last answer", async
   const history = (await api("anna@x", "GET", `/rooms/${room.id}/messages`)).body;
   expect(history.filter((m: any) => m.kind === "ai").length).toBe(1);
 });
+
+test("Word export: headings, lists, table and formatting end up in the .docx", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Angebot: Müller/Linie 3" })).body;
+  const { setDocHtml } = await import("./docs");
+  setDocHtml(room.id, `<h1>Angebot</h1><p>Text <strong>fett</strong> und <em>kursiv</em></p>
+    <ol><li><p>Erster</p></li><li><p>Zweiter</p><ul><li><p>Unterpunkt</p></li></ul></li></ol>
+    <table><tr><th>Pos</th><th>Preis</th></tr><tr><td>1</td><td>100 €</td></tr></table>`);
+  const res = await fetch(`${BASE}/api/rooms/${room.id}/export.docx`, { headers: { Authorization: "Bearer anna@x" } });
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-disposition")).toContain(encodeURIComponent("Angebot Müller Linie 3.docx"));
+  const JSZip = (await import("jszip")).default;
+  const xml = await (await JSZip.loadAsync(await res.arrayBuffer())).file("word/document.xml")!.async("string");
+  for (const t of ["Angebot", "fett", "kursiv", "Erster", "Unterpunkt", "100 €", "Heading1"]) expect(xml).toContain(t);
+  expect(xml).toContain("<w:tbl>");
+  expect(xml).toContain("<w:numPr>");
+  // eve (not a member) cannot download
+  const eve = await fetch(`${BASE}/api/rooms/${room.id}/export.docx`, { headers: { Authorization: "Bearer eve@x" } });
+  expect(eve.status).toBe(404);
+});

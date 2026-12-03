@@ -132,6 +132,14 @@ function releaseIfIdle(roomId: string): void {
   rooms.delete(roomId);
 }
 
+/** Current document as editor JSON (for the Word export). */
+export function getDocJson(roomId: string): any {
+  const rd = getRoomDoc(roomId);
+  const json = yXmlFragmentToProsemirrorJSON(rd.doc.getXmlFragment(FRAGMENT));
+  releaseIfIdle(roomId);
+  return json;
+}
+
 /** Current document as HTML (empty document -> ""). */
 export function getDocHtml(roomId: string): string {
   const rd = getRoomDoc(roomId);

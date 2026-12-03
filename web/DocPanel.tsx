@@ -6,7 +6,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useMemo, useState } from "react";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
-import { api, ticket, wsUrl, type User, type Version } from "./api";
+import { api, downloadDocx, ticket, wsUrl, type User, type Version } from "./api";
 
 /** Stable color per person for their cursor. */
 export const colorOf = (s: string) => {
@@ -16,8 +16,10 @@ export const colorOf = (s: string) => {
 };
 
 /** Shared document of a room: live co-editing; the AI writes into it on the server. */
-export function DocPanel({ roomId, me, versions, onVersionsChange, onClose }: {
+export function DocPanel({ roomId, title, me, versions, onVersionsChange, onClose }: {
   roomId: string;
+  /** chat title, used as file name */
+  title: string;
   me: User;
   versions: Version[];
   onVersionsChange(): void;
@@ -74,6 +76,7 @@ export function DocPanel({ roomId, me, versions, onVersionsChange, onClose }: {
     <section className="doc">
       <div className="doc-head">
         <strong>📄 Dokument</strong>
+        {editor && <Download roomId={roomId} title={title} editor={editor} />}
         <Versions roomId={roomId} versions={versions} onChange={onVersionsChange} />
         <button className="icon" onClick={onClose} title="Dokument ausblenden">
           ✕
@@ -83,6 +86,77 @@ export function DocPanel({ roomId, me, versions, onVersionsChange, onClose }: {
       {!synced && <p className="hint">Dokument wird geladen …</p>}
       <EditorContent editor={editor} className="doc-scroll" />
     </section>
+  );
+}
+
+/** Word download (built on the server) and PDF via the browser's print dialog. */
+function Download({ roomId, title, editor }: { roomId: string; title: string; editor: Editor }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const word = async () => {
+    setOpen(false);
+    setBusy(true);
+    try {
+      await downloadDocx(roomId, title);
+    } catch (e: any) {
+      alert(`Download fehlgeschlagen: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pdf = () => {
+    setOpen(false);
+    // Print only the document (no app around it); the title becomes the PDF's file name.
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
+    document.body.appendChild(frame);
+    const d = frame.contentDocument!;
+    d.open();
+    d.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title></title><style>
+      @page { size: A4; margin: 20mm 18mm; }
+      body { font: 11pt/1.5 Calibri, "Segoe UI", Arial, sans-serif; color: #111; }
+      h1 { font-size: 20pt; margin: 0 0 10pt; } h2 { font-size: 15pt; margin: 14pt 0 6pt; } h3 { font-size: 12.5pt; margin: 12pt 0 4pt; }
+      p { margin: 0 0 6pt; } ul, ol { margin: 0 0 6pt; padding-left: 18pt; }
+      table { border-collapse: collapse; width: 100%; margin: 8pt 0; page-break-inside: auto; }
+      tr { page-break-inside: avoid; } th, td { border: 1px solid #999; padding: 4pt 6pt; vertical-align: top; text-align: left; }
+      th { background: #eee; } blockquote { margin: 0 0 6pt; padding-left: 10pt; border-left: 3px solid #bbb; color: #444; }
+      pre { background: #f3f3f3; padding: 8pt; white-space: pre-wrap; } code { font-family: Consolas, monospace; }
+      h1, h2, h3 { page-break-after: avoid; }
+    </style></head><body></body></html>`);
+    d.close();
+    d.title = title;
+    // Content comes from the editor (schema-filtered HTML), inserted as DOM, not as page markup.
+    d.body.innerHTML = editor.getHTML();
+    const previousTitle = document.title;
+    document.title = title; // some browsers take the file name from the parent page
+    setTimeout(() => {
+      frame.contentWindow!.focus();
+      frame.contentWindow!.print();
+      setTimeout(() => {
+        document.title = previousTitle;
+        frame.remove();
+      }, 1000);
+    }, 100);
+  };
+
+  return (
+    <div className="versions">
+      <button onClick={() => setOpen(!open)} disabled={busy}>
+        {busy ? "Lädt …" : "⬇ Herunterladen"}
+      </button>
+      {open && (
+        <div className="popover menu">
+          <button className="row" onClick={word}>
+            📝 Word (.docx) <span className="hint">zum Weiterbearbeiten</span>
+          </button>
+          <button className="row" onClick={pdf}>
+            📕 PDF <span className="hint">über „Drucken → Als PDF speichern“</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

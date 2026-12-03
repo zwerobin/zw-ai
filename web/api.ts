@@ -67,5 +67,21 @@ export async function fileObjectUrl(roomId: string, fileId: string): Promise<str
   return URL.createObjectURL(await res.blob());
 }
 
+/** Downloads the chat's document as Word file (needs the login token, so via blob). */
+export async function downloadDocx(roomId: string, title: string): Promise<void> {
+  const res = await fetch(`/api/rooms/${roomId}/export.docx`, {
+    headers: { Authorization: `Bearer ${await getToken()}` },
+  });
+  if (!res.ok) throw new ApiError(`Fehler ${res.status}`, res.status);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${title.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Dokument"}.docx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const ticket = (roomId: string) =>
   api<{ ticket: string }>("POST", `/rooms/${roomId}/ticket`).then((r) => r.ticket);

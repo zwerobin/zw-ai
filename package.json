@@ -20,6 +20,7 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "@tiptap/y-tiptap": "^3.3.1",
+    "docx": "^9.16.2",
     "exceljs": "^4.4.0",
     "jose": "^6.2.19",
     "lib0": "^0.2.120",
