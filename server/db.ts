@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS versions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS versions_room ON versions(room_id, id);
+CREATE TABLE IF NOT EXISTS previews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('3d','html')), title TEXT NOT NULL, code TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS previews_room ON previews(room_id, id);
 CREATE TABLE IF NOT EXISTS files (
   id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
@@ -54,7 +61,10 @@ export interface Message {
   model?: string | null;
   /** user messages: attached file ids (JSON array) */
   attachments?: string | null;
+  /** AI answers: preview created in this answer */
+  preview_id?: number | null;
 }
+export interface Preview { id: number; room_id: string; kind: "3d" | "html"; title: string; code: string; created_at: number }
 export interface FileRecord {
   id: string; room_id: string; user_id: string; name: string; mime: string; size: number;
   kind: "text" | "image"; text: string | null; data: Uint8Array | null; created_at: number;
@@ -70,6 +80,7 @@ const hasColumn = (table: string, column: string) =>
 if (!hasColumn("rooms", "model")) db.exec("ALTER TABLE rooms ADD COLUMN model TEXT");
 if (!hasColumn("messages", "model")) db.exec("ALTER TABLE messages ADD COLUMN model TEXT");
 if (!hasColumn("messages", "attachments")) db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT");
+if (!hasColumn("messages", "preview_id")) db.exec("ALTER TABLE messages ADD COLUMN preview_id INTEGER");
 
 export const newId = () => crypto.randomUUID();
 
@@ -128,8 +139,8 @@ export const removeMember = (roomId: string, userId: string) =>
 export function addMessage(m: Omit<Message, "id" | "created_at"> & { id?: string }): Message {
   const msg: Message = { ...m, id: m.id ?? newId(), created_at: Date.now() };
   db.query(
-    "INSERT INTO messages (id, room_id, user_id, kind, text, created_at, model, attachments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-  ).run(msg.id, msg.room_id, msg.user_id, msg.kind, msg.text, msg.created_at, msg.model ?? null, msg.attachments ?? null);
+    "INSERT INTO messages (id, room_id, user_id, kind, text, created_at, model, attachments, preview_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).run(msg.id, msg.room_id, msg.user_id, msg.kind, msg.text, msg.created_at, msg.model ?? null, msg.attachments ?? null, msg.preview_id ?? null);
   return msg;
 }
 export const lastMessage = (roomId: string) =>
@@ -137,6 +148,25 @@ export const lastMessage = (roomId: string) =>
 export const deleteMessage = (id: string) => db.query("DELETE FROM messages WHERE id = ?").run(id);
 export const countMessages = (roomId: string, kind: Message["kind"]) =>
   (db.query("SELECT COUNT(*) AS n FROM messages WHERE room_id = ? AND kind = ?").get(roomId, kind) as { n: number }).n;
+
+// ---- previews (3D models / HTML views written by the AI) ----
+export function addPreview(p: Omit<Preview, "id" | "created_at">): Preview {
+  const created_at = Date.now();
+  const { lastInsertRowid } = db.query("INSERT INTO previews (room_id, kind, title, code, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(p.room_id, p.kind, p.title, p.code, created_at);
+  return { ...p, id: Number(lastInsertRowid), created_at };
+}
+export const listPreviews = (roomId: string) =>
+  db.query("SELECT id, kind, title, created_at FROM previews WHERE room_id = ? ORDER BY id DESC")
+    .all(roomId) as Omit<Preview, "room_id" | "code">[];
+export const getPreview = (roomId: string, id: number) =>
+  db.query("SELECT * FROM previews WHERE room_id = ? AND id = ?").get(roomId, id) as Preview | null;
+export const previewMeta = (roomId: string, id: number) =>
+  db.query("SELECT id, kind, title FROM previews WHERE room_id = ? AND id = ?").get(roomId, id) as
+    | Pick<Preview, "id" | "kind" | "title">
+    | null;
+export const latestPreview = (roomId: string) =>
+  db.query("SELECT * FROM previews WHERE room_id = ? ORDER BY id DESC LIMIT 1").get(roomId) as Preview | null;
 
 // ---- files ----
 export function addFile(f: Omit<FileRecord, "id" | "created_at">): FileRecord {

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { api, fileObjectUrl, uploadFile, type ChatMessage, type FileMeta, type Room, type User, type Version } from "./api";
+import { api, fileObjectUrl, uploadFile, type ChatMessage, type FileMeta, type Preview, type Room, type User, type Version } from "./api";
 import { colorOf, DocPanel } from "./DocPanel";
 import { CopyButton, Markdown } from "./Markdown";
+import { PreviewPanel } from "./PreviewPanel";
 import { useRoomChat } from "./useRoomChat";
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-const docOpenKey = (id: string) => `zw-room-doc-open:${id}`;
+type Panel = "doc" | "preview" | null;
+const panelKey = (id: string) => `zw-room-panel:${id}`;
 
 /** One chat: normal AI chat; document window and sharing are extras. */
 export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
@@ -18,14 +20,21 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   const [room, setRoom] = useState<Room | null>(null);
   const [members, setMembers] = useState<User[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
-  const [docOpen, setDocOpenState] = useState(() => localStorage.getItem(docOpenKey(roomId)) === "1");
+  // Right side: document OR preview (or nothing); remembered per chat.
+  const [panel, setPanelState] = useState<Panel>(() => (localStorage.getItem(panelKey(roomId)) as Panel) || null);
+  const [previews, setPreviews] = useState<Preview[]>([]);
+  const [previewId, setPreviewId] = useState<number | null>(null);
   const [sharing, setSharing] = useState(false);
 
-  const setDocOpen = useCallback(
-    (open: boolean) => {
-      setDocOpenState(open);
-      localStorage.setItem(docOpenKey(roomId), open ? "1" : "0");
+  const setPanel = useCallback(
+    (p: Panel) => {
+      setPanelState(p);
+      localStorage.setItem(panelKey(roomId), p ?? "");
     },
+    [roomId]
+  );
+  const loadPreviews = useCallback(
+    () => api<Preview[]>("GET", `/rooms/${roomId}/previews`).then(setPreviews),
     [roomId]
   );
   const loadVersions = useCallback(
@@ -41,7 +50,8 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
       })
       .catch(onLeft);
     loadVersions();
-  }, [roomId, loadVersions]);
+    loadPreviews();
+  }, [roomId, loadVersions, loadPreviews]);
 
   // Only the chat area scrolls. Follow new messages / the streaming answer
   // only while the user is at the bottom (reading further up is not disturbed).
@@ -55,7 +65,13 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   const chat = useRoomChat(roomId, {
     onVersion: () => {
       loadVersions();
-      setDocOpen(true); // the AI wrote into the document: show it
+      setPanel("doc"); // the AI wrote into the document: show it
+    },
+    onPreview: (p) => {
+      // The AI built a 3D model / view: open the preview on it.
+      loadPreviews();
+      setPreviewId(p.id);
+      setPanel("preview");
     },
     onMembers: setMembers,
     onRoom: (r) => {
@@ -91,7 +107,7 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   };
 
   return (
-    <div className={`chatview ${docOpen ? "with-doc" : ""}`}>
+    <div className={`chatview ${panel === "doc" || (panel === "preview" && previews.length) ? "with-doc" : ""}`}>
       <section className="conversation">
         <header>
           <h1 onDoubleClick={rename} title="Doppelklick zum Umbenennen">
@@ -134,6 +150,10 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
                 me={me}
                 shared={shared}
                 canRegenerate={m.id === lastAi?.id && lastIsAi && !chat.aiBusy}
+                onOpenPreview={(id) => {
+                  setPreviewId(id);
+                  setPanel("preview");
+                }}
                 onRegenerate={chat.regenerate}
               />
             ))}
@@ -153,8 +173,9 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
           shared={shared}
           model={model}
           models={models.models}
-          docOpen={docOpen}
-          onToggleDoc={() => setDocOpen(!docOpen)}
+          panel={panel}
+          hasPreview={previews.length > 0}
+          onPanel={(p) => setPanel(panel === p ? null : p)}
           onModel={(m) => api("PATCH", `/rooms/${roomId}`, { model: m })}
           onSend={(text, toAI, fileIds) => {
             atBottom.current = true; // own message: jump to it
@@ -165,14 +186,24 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
         />
       </section>
 
-      {docOpen && (
+      {panel === "preview" && previews.length > 0 && (
+        <PreviewPanel
+          roomId={roomId}
+          previews={previews}
+          selectedId={previewId}
+          onSelect={setPreviewId}
+          onClose={() => setPanel(null)}
+          onAskFix={(text) => chat.send(text, true)}
+        />
+      )}
+      {panel === "doc" && (
         <DocPanel
           roomId={roomId}
           title={room.name}
           me={me}
           versions={versions}
           onVersionsChange={loadVersions}
-          onClose={() => setDocOpen(false)}
+          onClose={() => setPanel(null)}
         />
       )}
     </div>
@@ -180,18 +211,24 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
 }
 
 
-function MessageView({ m, roomId, me, shared, canRegenerate, onRegenerate }: {
+function MessageView({ m, roomId, me, shared, canRegenerate, onRegenerate, onOpenPreview }: {
   m: ChatMessage;
   roomId: string;
   me: User;
   shared: boolean;
   canRegenerate: boolean;
   onRegenerate(): void;
+  onOpenPreview(id: number): void;
 }) {
   if (m.kind === "ai") {
     return (
       <div className="msg ai">
         <Markdown text={m.text} />
+        {m.preview && (
+          <button className="preview-chip" onClick={() => onOpenPreview(m.preview!.id)}>
+            🧊 {m.preview.title} <span className="hint">– {m.preview.kind === "3d" ? "3D-Modell" : "Ansicht"} öffnen</span>
+          </button>
+        )}
         <div className="msg-actions">
           <CopyButton text={m.text} />
           {canRegenerate && (
@@ -252,8 +289,9 @@ function Composer(p: {
   shared: boolean;
   model: string;
   models: string[];
-  docOpen: boolean;
-  onToggleDoc(): void;
+  panel: Panel;
+  hasPreview: boolean;
+  onPanel(p: "doc" | "preview"): void;
   onModel(m: string): void;
   onSend(text: string, toAI: boolean, fileIds: string[]): void;
   onStop(): void;
@@ -343,9 +381,14 @@ function Composer(p: {
             📎
           </button>
           <input ref={input} type="file" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
-          <button className={`icon ${p.docOpen ? "on" : ""}`} onClick={p.onToggleDoc} title="Dokument ein-/ausblenden">
+          <button className={`icon ${p.panel === "doc" ? "on" : ""}`} onClick={() => p.onPanel("doc")} title="Dokument ein-/ausblenden">
             📄 Dokument
           </button>
+          {p.hasPreview && (
+            <button className={`icon ${p.panel === "preview" ? "on" : ""}`} onClick={() => p.onPanel("preview")} title="3D-Modell / Ansicht ein-/ausblenden">
+              🧊 Vorschau
+            </button>
+          )}
           {p.shared && (
             <button className={`icon ${!toAI ? "on" : ""}`} onClick={() => setToAI(!toAI)} title="Nachricht nur an die Kollegen, die KI antwortet nicht">
               👥 Nur Team

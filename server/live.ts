@@ -11,9 +11,12 @@ import {
   deleteMessage,
   fileMeta,
   getFile,
+  addPreview,
   getRoom,
   getUser,
   lastMessage,
+  latestPreview,
+  previewMeta,
   membersOf,
   recentMessages,
   renameRoom,
@@ -87,11 +90,16 @@ export function publicMessage(m: Message) {
     text: m.text,
     createdAt: m.created_at,
     model: m.model ?? undefined,
+    preview: m.preview_id ? (previewMeta(m.room_id, m.preview_id) ?? undefined) : undefined,
     files: parseIds(m.attachments)
       .map((id) => fileMeta(m.room_id, id))
       .filter(Boolean),
     author: m.user_id ? { id: m.user_id, name: getUser(m.user_id)?.name ?? "?" } : null,
   };
+}
+
+export function publicPreview(p: { id: number; kind: string; title: string; created_at: number }) {
+  return { id: p.id, kind: p.kind, title: p.title, createdAt: p.created_at };
 }
 
 export function publicVersion(v: Omit<Version, "html">) {
@@ -179,7 +187,9 @@ async function answer(roomId: string): Promise<void> {
   // The chat's chosen model, if it is still offered; otherwise the default.
   const model = room.model && config.ai.models.includes(room.model) ? room.model : config.ai.models[0]!;
   let partial = "";
+  let previewId: number | null = null;
   let text: string;
+  const current = latestPreview(roomId);
   try {
     text = await runAi(
       {
@@ -187,6 +197,7 @@ async function answer(roomId: string): Promise<void> {
         title: room.name,
         participants: membersOf(roomId).map((u) => u.name),
         documentHtml: getDocHtml(roomId),
+        preview: current ? { kind: current.kind, title: current.title, code: current.code } : null,
         history: historyFor(roomId),
       },
       {
@@ -200,6 +211,11 @@ async function answer(roomId: string): Promise<void> {
           // version preview renders it; unknown tags/attributes are dropped).
           const version = addVersion({ room_id: roomId, html: getDocHtml(roomId), author_id: null, author_label: "KI", summary });
           broadcast(roomId, { type: "version", version: publicVersion(version) });
+        },
+        createPreview: async (kind, title, code) => {
+          const p = addPreview({ room_id: roomId, kind, title, code });
+          previewId = p.id;
+          broadcast(roomId, { type: "preview", preview: publicPreview(p) });
         },
       },
       controller.signal
@@ -215,7 +231,15 @@ async function answer(roomId: string): Promise<void> {
   } finally {
     running.delete(roomId);
   }
-  const msg = addMessage({ id: replyId, room_id: roomId, user_id: null, kind: "ai", text: text || "(keine Antwort)", model });
+  const msg = addMessage({
+    id: replyId,
+    room_id: roomId,
+    user_id: null,
+    kind: "ai",
+    text: text || "(keine Antwort)",
+    model,
+    preview_id: previewId,
+  });
   broadcast(roomId, { type: "message", message: publicMessage(msg) });
   broadcast(roomId, { type: "ai_status", busy: false });
 

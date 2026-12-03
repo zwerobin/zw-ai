@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ticket, wsUrl, type ChatMessage, type Room, type User, type Version } from "./api";
+import { api, ticket, wsUrl, type ChatMessage, type Preview, type Room, type User, type Version } from "./api";
 
 export interface RoomChat {
   messages: ChatMessage[];
@@ -15,6 +15,7 @@ export interface RoomChat {
 
 interface Callbacks {
   onVersion?(v: Version): void;
+  onPreview?(p: Preview): void;
   onMembers?(m: User[]): void;
   onRoom?(r: Room): void;
   onRemoved?(): void;
@@ -72,6 +73,9 @@ export function useRoomChat(roomId: string, callbacks: Callbacks): RoomChat {
               break;
             case "version":
               cb.current.onVersion?.(ev.version);
+              break;
+            case "preview":
+              cb.current.onPreview?.(ev.preview);
               break;
             case "members":
               cb.current.onMembers?.(ev.members);

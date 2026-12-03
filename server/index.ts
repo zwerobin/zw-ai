@@ -16,6 +16,7 @@ import {
   kickFromRoom,
   leaveRoom,
   publicMessage,
+  publicPreview,
   publicVersion,
   regenerate,
   stopAi,
@@ -131,6 +132,14 @@ async function api(request: Request, path: string[]): Promise<Response> {
   }
 
   if (sub === "messages" && method === "GET") return json(db.recentMessages(roomId).map(publicMessage));
+
+  // Previews (3D models / HTML views by the AI): list and code of one version.
+  if (sub === "previews" && method === "GET") {
+    if (!path[3]) return json(db.listPreviews(roomId).map(publicPreview));
+    const p = db.getPreview(roomId, Number(path[3]));
+    if (!p) return fail(404, "Vorschau nicht gefunden");
+    return json({ ...publicPreview(p), code: p.code });
+  }
 
   // Word download of the current document.
   if (sub === "export.docx" && method === "GET") {

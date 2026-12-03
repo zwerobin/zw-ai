@@ -8,7 +8,7 @@ COPY . .
 ARG VITE_ENTRA_CLIENT_ID
 ARG VITE_ENTRA_TENANT_ID
 ENV VITE_ENTRA_CLIENT_ID=$VITE_ENTRA_CLIENT_ID VITE_ENTRA_TENANT_ID=$VITE_ENTRA_TENANT_ID
-RUN bunx vite build \
+RUN bun run build \
  && bun build server/index.ts --target=bun --outfile=server.js --minify
 
 FROM oven/bun:1.3-slim

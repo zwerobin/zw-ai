@@ -243,3 +243,19 @@ test("Word export: headings, lists, table and formatting end up in the .docx", a
   const eve = await fetch(`${BASE}/api/rooms/${room.id}/export.docx`, { headers: { Authorization: "Bearer eve@x" } });
   expect(eve.status).toBe(404);
 });
+
+test("preview: AI builds a 3D model -> preview event, versions, linked from the answer", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", {})).body;
+  const c = await chat("anna@x", room.id);
+  cleanup.push(() => c.ws.close());
+  c.send("Bau mir ein 3D Modell");
+  const ev = await c.waitFor((e) => e.type === "preview");
+  expect(ev.preview.kind).toBe("3d");
+  const reply = await c.waitFor((e) => e.type === "message" && e.message.kind === "ai");
+  expect(reply.message.preview.id).toBe(ev.preview.id);
+  const list = (await api("anna@x", "GET", `/rooms/${room.id}/previews`)).body;
+  expect(list.length).toBe(1);
+  const full = (await api("anna@x", "GET", `/rooms/${room.id}/previews/${ev.preview.id}`)).body;
+  expect(full.code).toContain("BoxGeometry");
+  expect((await api("eve@x", "GET", `/rooms/${room.id}/previews/${ev.preview.id}`)).status).toBe(404);
+});

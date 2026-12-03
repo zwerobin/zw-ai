@@ -19,10 +19,13 @@ export interface ChatMessage {
   createdAt: number;
   /** AI answers: which model answered */
   model?: string;
+  /** AI answers: 3D model / view built in this answer */
+  preview?: { id: number; kind: "3d" | "html"; title: string };
   files: FileMeta[];
   author: { id: string; name: string } | null;
 }
 export interface Version { id: number; author: string; summary: string; createdAt: number }
+export interface Preview { id: number; kind: "3d" | "html"; title: string; createdAt: number }
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) {

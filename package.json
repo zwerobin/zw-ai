@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev:web": "vite",
+    "dev:web": "bun run build:preview && vite",
     "dev:server": "bun --watch server/index.ts",
-    "build": "vite build",
+    "build": "bun run build:preview && vite build",
     "start": "bun server/index.ts",
-    "test": "bun test server"
+    "test": "bun test server",
+    "build:preview": "bun build web/preview/runtime.ts --outfile web/public/preview-runtime.js --minify --target=browser --format=iife"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.30.0",
@@ -30,6 +31,7 @@
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "three": "^0.187.0",
     "unpdf": "^2.2.3",
     "y-protocols": "^1.0.7",
     "y-websocket": "^3.1.0",
@@ -39,6 +41,7 @@
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
