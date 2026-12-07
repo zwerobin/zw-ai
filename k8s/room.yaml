@@ -1,7 +1,7 @@
-# Collaboration room (room.horus.zw-lab.net): Bun server + web app, SQLite on a
+# ZW KI (ai.horus.zw-lab.net): Bun server + web app, SQLite on a
 # volume. Single node, almost full -> ONE replica and zero-surge rollout (old
 # pod stops first, also required for the ReadWriteOnce volume).
-# Configuration comes from the hand-made secret "room-secrets" (see room/README.md).
+# Configuration comes from the hand-made secret "room-secrets" (see README.md).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -49,7 +49,7 @@ spec:
                 name: room-secrets
           env:
             - name: PUBLIC_URL
-              value: https://room.horus.zw-lab.net
+              value: https://ai.horus.zw-lab.net
           volumeMounts:
             - name: data
               mountPath: /data

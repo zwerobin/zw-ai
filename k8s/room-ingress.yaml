@@ -14,10 +14,10 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - room.horus.zw-lab.net
-      secretName: room-horus-zw-lab-net-tls
+        - ai.horus.zw-lab.net
+      secretName: ai-horus-zw-lab-net-tls
   rules:
-    - host: room.horus.zw-lab.net
+    - host: ai.horus.zw-lab.net
       http:
         paths:
           - path: /

@@ -28,14 +28,14 @@ A normal AI chat (like ChatGPT/Claude) with extras:
   (no scripts/attributes from the model).
 
 ## Setup (once)
-1. **Entra app registration** "ZW Raum" (single tenant):
+1. **Entra app registration** "ZW KI" (formerly "ZW Raum") (single tenant):
    - Platform **Single-page application**, redirect URIs
-     `https://room.horus.zw-lab.net` and `http://localhost:5173`.
+     `https://ai.horus.zw-lab.net` and `http://localhost:5173`.
    - **Expose an API**: Application ID URI `api://<client-id>`, add scope
      `access_as_user` (who can consent: admins and users), enabled.
    - **API permissions**: add *My APIs → ZW Raum → access_as_user*, then
      *Grant admin consent*.
-2. **DNS**: `room.horus.zw-lab.net` → the ingress load balancer IP (like the
+2. **DNS**: `ai.horus.zw-lab.net` → the ingress load balancer IP (like the
    other `*.horus.zw-lab.net`).
 3. **Secret** in the cluster:
    ```bash
