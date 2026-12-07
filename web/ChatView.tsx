@@ -3,9 +3,10 @@ import { api, fileObjectUrl, uploadFile, type ChatMessage, type FileMeta, type P
 import { colorOf, DocPanel } from "./DocPanel";
 import { CopyButton, Markdown } from "./Markdown";
 import { PreviewPanel } from "./PreviewPanel";
+import { useChatTitle, useSettings } from "./settings";
 import { useRoomChat } from "./useRoomChat";
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+const time = (ms: number, locale: string) => new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 type Panel = "doc" | "preview" | null;
 const panelKey = (id: string) => `zw-room-panel:${id}`;
 
@@ -17,6 +18,8 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   onListChanged(): void;
   onLeft(): void;
 }) {
+  const { t } = useSettings();
+  const chatTitle = useChatTitle();
   const [room, setRoom] = useState<Room | null>(null);
   const [members, setMembers] = useState<User[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
@@ -34,11 +37,11 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
     [roomId]
   );
   const loadPreviews = useCallback(
-    () => api<Preview[]>("GET", `/rooms/${roomId}/previews`).then(setPreviews),
+    () => api<Preview[]>("GET", `/rooms/${roomId}/previews`).then(setPreviews, () => undefined),
     [roomId]
   );
   const loadVersions = useCallback(
-    () => api<Version[]>("GET", `/rooms/${roomId}/versions`).then(setVersions),
+    () => api<Version[]>("GET", `/rooms/${roomId}/versions`).then(setVersions, () => undefined),
     [roomId]
   );
 
@@ -87,7 +90,7 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [scrollKey, room]);
 
-  if (!room) return <div className="center">Lade …</div>;
+  if (!room) return <div className="center">{t("loading")}</div>;
   const shared = members.length > 1;
   const isOwner = room.created_by === me.id;
   const onlineIds = new Set(chat.online.map((u) => u.id));
@@ -96,12 +99,12 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   const lastIsAi = chat.messages.at(-1)?.kind === "ai";
 
   const rename = async () => {
-    const name = prompt("Neuer Name:", room.name);
+    const name = prompt(t("newName"), chatTitle(room.name));
     if (name?.trim()) await api("PATCH", `/rooms/${roomId}`, { name });
   };
   const remove = async (u: User) => {
     const self = u.id === me.id;
-    if (!confirm(self ? "Chat verlassen?" : `${u.name} aus dem Chat entfernen?`)) return;
+    if (!confirm(self ? t("confirmLeave") : t("confirmRemove", { name: u.name }))) return;
     await api("DELETE", `/rooms/${roomId}/members/${u.id}`);
     if (self) onLeft();
   };
@@ -110,8 +113,8 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
     <div className={`chatview ${panel === "doc" || (panel === "preview" && previews.length) ? "with-doc" : ""}`}>
       <section className="conversation">
         <header>
-          <h1 onDoubleClick={rename} title="Doppelklick zum Umbenennen">
-            {room.name}
+          <h1 onDoubleClick={rename} title={t("doubleClickRename")}>
+            {chatTitle(room.name)}
           </h1>
           <div className="people">
             {shared &&
@@ -120,13 +123,13 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
                   key={u.id}
                   className={`avatar ${onlineIds.has(u.id) ? "online" : ""}`}
                   style={{ background: colorOf(u.id) }}
-                  title={`${u.name}${onlineIds.has(u.id) ? " (online)" : ""}${u.id === room.created_by ? " – hat den Chat angelegt" : ""}`}
+                  title={`${u.name}${onlineIds.has(u.id) ? ` (${t("online")})` : ""}${u.id === room.created_by ? ` – ${t("createdChat")}` : ""}`}
                   onClick={() => (isOwner || u.id === me.id) && u.id !== room.created_by && remove(u)}
                 >
                   {u.name.slice(0, 2).toUpperCase()}
                 </span>
               ))}
-            <button onClick={() => setSharing(!sharing)}>{shared ? "+ Einladen" : "Teilen"}</button>
+            <button onClick={() => setSharing(!sharing)}>{shared ? t("invite") : t("share")}</button>
           </div>
           {sharing && <Share roomId={roomId} members={members} onDone={() => setSharing(false)} />}
         </header>
@@ -135,11 +138,8 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
           <div className="column">
             {chat.messages.length === 0 && !chat.streaming && (
               <div className="welcome">
-                <h2>Womit kann ich helfen?</h2>
-                <p className="hint">
-                  Frag einfach los. Für längere Texte wie Angebote oder Konzepte nutze ich das Dokument rechts (📄) –
-                  dort könnt ihr auch selbst weiterschreiben. Über „Teilen" holst du Kollegen dazu.
-                </p>
+                <h2>{t("welcomeTitle")}</h2>
+                <p className="hint">{t("welcomeText")}</p>
               </div>
             )}
             {chat.messages.map((m) => (
@@ -162,7 +162,7 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
                 <Markdown text={chat.streaming.text} />
               </div>
             )}
-            {chat.aiBusy && !chat.streaming && <p className="hint thinking">Denkt nach …</p>}
+            {chat.aiBusy && !chat.streaming && <p className="hint thinking">{t("thinking")}</p>}
           </div>
         </div>
 
@@ -220,24 +220,25 @@ function MessageView({ m, roomId, me, shared, canRegenerate, onRegenerate, onOpe
   onRegenerate(): void;
   onOpenPreview(id: number): void;
 }) {
+  const { t, locale } = useSettings();
   if (m.kind === "ai") {
     return (
       <div className="msg ai">
         <Markdown text={m.text} />
         {m.preview && (
           <button className="preview-chip" onClick={() => onOpenPreview(m.preview!.id)}>
-            🧊 {m.preview.title} <span className="hint">– {m.preview.kind === "3d" ? "3D-Modell" : "Ansicht"} öffnen</span>
+            🧊 {m.preview.title} <span className="hint">– {m.preview.kind === "3d" ? t("open3d") : t("openView")}</span>
           </button>
         )}
         <div className="msg-actions">
           <CopyButton text={m.text} />
           {canRegenerate && (
-            <button className="icon" onClick={onRegenerate} title="Antwort neu erzeugen">
-              ↻ Neu generieren
+            <button className="icon" onClick={onRegenerate} title={t("regenerateTitle")}>
+              {t("regenerate")}
             </button>
           )}
           {m.model && <span className="model">{m.model}</span>}
-          <span className="hint">{time(m.createdAt)}</span>
+          <span className="hint">{time(m.createdAt, locale)}</span>
         </div>
       </div>
     );
@@ -248,8 +249,8 @@ function MessageView({ m, roomId, me, shared, canRegenerate, onRegenerate, onOpe
       {(shared || m.kind === "team") && (
         <div className="meta">
           {shared && <strong>{m.author?.name}</strong>}
-          {m.kind === "team" && <span className="badge">Nur Team</span>}
-          <span>{time(m.createdAt)}</span>
+          {m.kind === "team" && <span className="badge">{t("teamOnly")}</span>}
+          <span>{time(m.createdAt, locale)}</span>
         </div>
       )}
       {m.files?.length > 0 && (
@@ -296,6 +297,7 @@ function Composer(p: {
   onSend(text: string, toAI: boolean, fileIds: string[]): void;
   onStop(): void;
 }) {
+  const { t } = useSettings();
   const [text, setText] = useState("");
   const [toAI, setToAI] = useState(true);
   const [files, setFiles] = useState<Pending[]>([]);
@@ -366,52 +368,53 @@ function Composer(p: {
               addFiles(e.clipboardData.files);
             }
           }}
-          placeholder={p.shared && !toAI ? "Nachricht ans Team (die KI antwortet nicht) …" : "Nachricht an die KI …"}
+          placeholder={p.shared && !toAI ? t("placeholderTeam") : t("placeholderAI")}
           rows={2}
         />
         <div className="composer-bar">
-          <select value={p.model} onChange={(e) => p.onModel(e.target.value)} title="KI-Modell (gilt für diesen Chat)">
+          <select value={p.model} onChange={(e) => p.onModel(e.target.value)} title={t("modelTitle")}>
             {p.models.map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>
             ))}
           </select>
-          <button className="icon" onClick={() => input.current?.click()} title="Dateien anhängen (PDF, Word, Excel, Text, Bilder)">
+          <button className="icon" onClick={() => input.current?.click()} title={t("attachTitle")}>
             📎
           </button>
           <input ref={input} type="file" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
-          <button className={`icon ${p.panel === "doc" ? "on" : ""}`} onClick={() => p.onPanel("doc")} title="Dokument ein-/ausblenden">
-            📄 Dokument
+          <button className={`icon ${p.panel === "doc" ? "on" : ""}`} onClick={() => p.onPanel("doc")} title={t("documentTitle")}>
+            {t("document")}
           </button>
           {p.hasPreview && (
-            <button className={`icon ${p.panel === "preview" ? "on" : ""}`} onClick={() => p.onPanel("preview")} title="3D-Modell / Ansicht ein-/ausblenden">
-              🧊 Vorschau
+            <button className={`icon ${p.panel === "preview" ? "on" : ""}`} onClick={() => p.onPanel("preview")} title={t("previewTitle")}>
+              {t("preview")}
             </button>
           )}
           {p.shared && (
-            <button className={`icon ${!toAI ? "on" : ""}`} onClick={() => setToAI(!toAI)} title="Nachricht nur an die Kollegen, die KI antwortet nicht">
-              👥 Nur Team
+            <button className={`icon ${!toAI ? "on" : ""}`} onClick={() => setToAI(!toAI)} title={t("teamOnlyTitle")}>
+              {t("teamOnlyButton")}
             </button>
           )}
           <span className="spacer" />
           {p.busy ? (
-            <button className="send stop" onClick={p.onStop} title="Antwort abbrechen">
-              ■ Stopp
+            <button className="send stop" onClick={p.onStop} title={t("stopTitle")}>
+              {t("stop")}
             </button>
           ) : (
-            <button className="send" onClick={submit} disabled={!canSend} title="Senden (Enter)">
+            <button className="send" onClick={submit} disabled={!canSend} title={t("sendTitle")}>
               ➤
             </button>
           )}
         </div>
       </div>
-      {!p.connected && <p className="offline">Verbindung wird hergestellt …</p>}
+      {!p.connected && <p className="offline">{t("connecting")}</p>}
     </div>
   );
 }
 
 function Share({ roomId, members, onDone }: { roomId: string; members: User[]; onDone(): void }) {
+  const { t } = useSettings();
   const [users, setUsers] = useState<User[]>([]);
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -427,18 +430,15 @@ function Share({ roomId, members, onDone }: { roomId: string; members: User[]; o
   };
   return (
     <div className="popover invite">
-      <p className="hint">Kollegen sehen dann den ganzen Chat und das Dokument und schreiben live mit.</p>
-      <input autoFocus placeholder="Name oder E-Mail suchen …" value={q} onChange={(e) => setQ(e.target.value)} />
+      <p className="hint">{t("shareHint")}</p>
+      <input autoFocus placeholder={t("searchPeople")} value={q} onChange={(e) => setQ(e.target.value)} />
       {candidates.map((u) => (
         <button key={u.id} className="row" onClick={() => add(u)}>
           {u.name} <span className="hint">{u.email}</span>
         </button>
       ))}
       {candidates.length === 0 && (
-        <p className="hint">
-          Niemand gefunden. Einladen kann man Kollegen, die die App schon einmal geöffnet haben – schick ihnen den Link,
-          danach erscheinen sie hier.
-        </p>
+        <p className="hint">{t("nobodyFound")}</p>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { storedLang, translate } from "./settings";
 
 /** Instead of a blank page: show what went wrong and offer a reload. */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -14,10 +15,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     return (
       <div className="center">
         <div>
-          <h2>Da ist etwas schiefgelaufen.</h2>
+          <h2>{translate(storedLang(), "somethingWrong")}</h2>
           <p className="hint">{this.state.error.message}</p>
           <button className="new big" onClick={() => location.reload()}>
-            Neu laden
+            {translate(storedLang(), "reload")}
           </button>
         </div>
       </div>

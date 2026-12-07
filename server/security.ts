@@ -87,8 +87,8 @@ const BOOTSTRAP = `
   addEventListener("message", (ev) => {
     if (ev.source !== parent || loaded || !ev.data || ev.data.type !== "load") return;
     loaded = true;
-    const { kind, code } = ev.data;
-    if (kind === "3d") { ZW.view3d(String(code)); return; }
+    const { kind, code, theme } = ev.data;
+    if (kind === "3d") { ZW.view3d(String(code), theme === "dark" ? "dark" : "light"); return; }
     let html = String(code);
     const m = /<head[^>]*>/i.exec(html);
     html = m ? html.replace(m[0], m[0] + errorHook) : errorHook + html;

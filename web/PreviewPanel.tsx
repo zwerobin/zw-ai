@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Preview } from "./api";
+import { useSettings } from "./settings";
 
 /**
  * Shows a 3D model / HTML view the AI built - in a fully isolated frame:
@@ -20,6 +21,7 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
   onClose(): void;
   onAskFix(text: string): void;
 }) {
+  const { t, theme } = useSettings();
   const current = previews.find((p) => p.id === selectedId) ?? previews[0];
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,11 +47,12 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
       const d = ev.data;
       // The empty frame is ready: hand over the code (once per frame).
       if (d?.type === "frame-ready" && current && code !== null) {
-        frame.current?.contentWindow?.postMessage({ type: "load", kind: current.kind, code }, "*");
+        const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+        frame.current?.contentWindow?.postMessage({ type: "load", kind: current.kind, code, theme }, "*");
       }
       if (d?.type === "error" && typeof d.message === "string") setError(d.message);
       if (d?.type === "ready" && d.size) {
-        setInfo(`${d.meshes} ${d.meshes === 1 ? "Teil" : "Teile"} · ${Math.round(d.size.x)} × ${Math.round(d.size.y)} × ${Math.round(d.size.z)} mm`);
+        setInfo(`${d.meshes === 1 ? t("part") : t("parts", { n: d.meshes })} · ${Math.round(d.size.x)} × ${Math.round(d.size.y)} × ${Math.round(d.size.z)} mm`);
       }
       if (d?.type === "stl" && d.buffer instanceof ArrayBuffer) {
         const url = URL.createObjectURL(new Blob([d.buffer], { type: "model/stl" }));
@@ -64,7 +67,7 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
     };
     addEventListener("message", onMessage);
     return () => removeEventListener("message", onMessage);
-  }, [current?.id, current?.kind, current?.title, code]);
+  }, [current?.id, current?.kind, current?.title, code, t]);
 
   if (!current) return null;
   const post = (msg: unknown) => frame.current?.contentWindow?.postMessage(msg, "*");
@@ -74,20 +77,20 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
       <div className="doc-head">
         <strong title={current.title}>🧊 {current.title}</strong>
         {previews.length > 1 && (
-          <select value={current.id} onChange={(e) => onSelect(Number(e.target.value))} title="Frühere Versionen">
+          <select value={current.id} onChange={(e) => onSelect(Number(e.target.value))} title={t("olderVersions")}>
             {previews.map((p, i) => (
               <option key={p.id} value={p.id}>
-                {i === 0 ? "Aktuell" : `Version ${previews.length - i}`}: {p.title}
+                {i === 0 ? t("current") : t("versionN", { n: previews.length - i })}: {p.title}
               </option>
             ))}
           </select>
         )}
         {current.kind === "3d" && (
           <>
-            <button onClick={() => post({ type: "reset-view" })} title="Ansicht zurücksetzen">
+            <button onClick={() => post({ type: "reset-view" })} title={t("resetView")}>
               ⟲
             </button>
-            <button onClick={() => post({ type: "export-stl" })} title="Als STL herunterladen (CAD, 3D-Druck)">
+            <button onClick={() => post({ type: "export-stl" })} title={t("stlTitle")}>
               ⬇ STL
             </button>
           </>
@@ -100,11 +103,11 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
               setTimeout(() => setCopied(false), 1500);
             })
           }
-          title="Code kopieren"
+          title={t("copyCode")}
         >
-          {copied ? "✓" : "⧉ Code"}
+          {copied ? "✓" : t("codeButton")}
         </button>
-        <button className="icon" onClick={onClose} title="Vorschau ausblenden">
+        <button className="icon" onClick={onClose} title={t("hidePreview")}>
           ✕
         </button>
       </div>
@@ -113,11 +116,11 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
           <span>⚠ {error}</span>
           <button
             onClick={() => {
-              onAskFix(`Die Vorschau „${current.title}“ zeigt einen Fehler: ${error}\nBitte korrigiere den Code.`);
+              onAskFix(t("fixMessage", { title: current.title, error }));
               setError(null);
             }}
           >
-            KI soll es beheben
+            {t("askFix")}
           </button>
         </div>
       )}
@@ -125,17 +128,17 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
         {code !== null ? (
           <iframe
             ref={frame}
-            key={`${current.id}`}
+            key={`${current.id}-${theme}`} // reload on theme change (3D background)
             title={current.title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             src="/preview-frame"
           />
         ) : (
-          <p className="hint center">Lade Vorschau …</p>
+          <p className="hint center">{t("loadingPreview")}</p>
         )}
       </div>
-      {info && current.kind === "3d" && <div className="preview-info">{info} · Ziehen = drehen, Rad = zoomen, Rechtsklick = verschieben</div>}
+      {info && current.kind === "3d" && <div className="preview-info">{info} · {t("previewHelp")}</div>}
     </section>
   );
 }

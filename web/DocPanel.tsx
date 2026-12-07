@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { api, downloadDocx, ticket, wsUrl, type User, type Version } from "./api";
+import { useSettings } from "./settings";
 
 /** Stable color per person for their cursor. */
 export const colorOf = (s: string) => {
@@ -25,6 +26,7 @@ export function DocPanel({ roomId, title, me, versions, onVersionsChange, onClos
   onVersionsChange(): void;
   onClose(): void;
 }) {
+  const { t } = useSettings();
   // One Yjs document + connection per room. The ticket is short-lived, so a
   // fresh one is fetched whenever the connection drops.
   const { doc, provider } = useMemo(() => {
@@ -75,15 +77,15 @@ export function DocPanel({ roomId, title, me, versions, onVersionsChange, onClos
   return (
     <section className="doc">
       <div className="doc-head">
-        <strong>📄 Dokument</strong>
+        <strong>{t("documentTitleBar")}</strong>
         {editor && <Download roomId={roomId} title={title} editor={editor} />}
         <Versions roomId={roomId} versions={versions} onChange={onVersionsChange} />
-        <button className="icon" onClick={onClose} title="Dokument ausblenden">
+        <button className="icon" onClick={onClose} title={t("hideDocument")}>
           ✕
         </button>
       </div>
       <div className="doc-bar">{editor && <Toolbar editor={editor} />}</div>
-      {!synced && <p className="hint">Dokument wird geladen …</p>}
+      {!synced && <p className="hint">{t("documentLoading")}</p>}
       <EditorContent editor={editor} className="doc-scroll" />
     </section>
   );
@@ -91,6 +93,7 @@ export function DocPanel({ roomId, title, me, versions, onVersionsChange, onClos
 
 /** Word download (built on the server) and PDF via the browser's print dialog. */
 function Download({ roomId, title, editor }: { roomId: string; title: string; editor: Editor }) {
+  const { t } = useSettings();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -100,7 +103,7 @@ function Download({ roomId, title, editor }: { roomId: string; title: string; ed
     try {
       await downloadDocx(roomId, title);
     } catch (e: any) {
-      alert(`Download fehlgeschlagen: ${e.message}`);
+      alert(t("downloadFailed", { msg: e.message }));
     } finally {
       setBusy(false);
     }
@@ -144,15 +147,15 @@ function Download({ roomId, title, editor }: { roomId: string; title: string; ed
   return (
     <div className="versions">
       <button onClick={() => setOpen(!open)} disabled={busy}>
-        {busy ? "Lädt …" : "⬇ Herunterladen"}
+        {busy ? t("downloading") : t("download")}
       </button>
       {open && (
         <div className="popover menu">
           <button className="row" onClick={word}>
-            📝 Word (.docx) <span className="hint">zum Weiterbearbeiten</span>
+            {t("word")} <span className="hint">{t("wordHint")}</span>
           </button>
           <button className="row" onClick={pdf}>
-            📕 PDF <span className="hint">über „Drucken → Als PDF speichern“</span>
+            {t("pdf")} <span className="hint">{t("pdfHint")}</span>
           </button>
         </div>
       )}
@@ -161,6 +164,7 @@ function Download({ roomId, title, editor }: { roomId: string; title: string; ed
 }
 
 function Toolbar({ editor }: { editor: Editor }) {
+  const { t } = useSettings();
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -181,35 +185,36 @@ function Toolbar({ editor }: { editor: Editor }) {
   const c = () => editor.chain().focus();
   return (
     <div className="toolbar">
-      {b("H1", s.h1, () => c().toggleHeading({ level: 1 }).run(), "Überschrift")}
-      {b("H2", s.h2, () => c().toggleHeading({ level: 2 }).run(), "Zwischenüberschrift")}
-      {b("F", s.bold, () => c().toggleBold().run(), "Fett")}
-      {b("K", s.italic, () => c().toggleItalic().run(), "Kursiv")}
-      {b("• Liste", s.bullet, () => c().toggleBulletList().run())}
-      {b("1. Liste", s.ordered, () => c().toggleOrderedList().run())}
-      {b("Tabelle", false, () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), "Tabelle einfügen")}
+      {b("H1", s.h1, () => c().toggleHeading({ level: 1 }).run(), t("heading1"))}
+      {b("H2", s.h2, () => c().toggleHeading({ level: 2 }).run(), t("heading2"))}
+      {b(t("bold"), s.bold, () => c().toggleBold().run(), t("boldTitle"))}
+      {b(t("italic"), s.italic, () => c().toggleItalic().run(), t("italicTitle"))}
+      {b(t("bulletList"), s.bullet, () => c().toggleBulletList().run())}
+      {b(t("orderedList"), s.ordered, () => c().toggleOrderedList().run())}
+      {b(t("table"), false, () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), t("insertTable"))}
       {s.inTable && (
         <>
-          {b("+ Zeile", false, () => c().addRowAfter().run())}
-          {b("+ Spalte", false, () => c().addColumnAfter().run())}
-          {b("− Zeile", false, () => c().deleteRow().run())}
-          {b("− Spalte", false, () => c().deleteColumn().run())}
+          {b(t("addRow"), false, () => c().addRowAfter().run())}
+          {b(t("addColumn"), false, () => c().addColumnAfter().run())}
+          {b(t("deleteRow"), false, () => c().deleteRow().run())}
+          {b(t("deleteColumn"), false, () => c().deleteColumn().run())}
         </>
       )}
-      {b("↶", false, () => c().undo().run(), "Rückgängig")}
-      {b("↷", false, () => c().redo().run(), "Wiederholen")}
+      {b("↶", false, () => c().undo().run(), t("undo"))}
+      {b("↷", false, () => c().redo().run(), t("redo"))}
     </div>
   );
 }
 
 function Versions({ roomId, versions, onChange }: { roomId: string; versions: Version[]; onChange(): void }) {
+  const { t, locale } = useSettings();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<{ v: Version; html: string } | null>(null);
   const when = (ms: number) =>
-    new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    new Date(ms).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
   const save = async () => {
-    const summary = prompt("Kurze Beschreibung der Version:", "Version gespeichert");
+    const summary = prompt(t("versionPrompt"), t("versionDefault"));
     if (summary === null) return;
     await api("POST", `/rooms/${roomId}/versions`, { summary });
     onChange();
@@ -219,7 +224,7 @@ function Versions({ roomId, versions, onChange }: { roomId: string; versions: Ve
     setPreview({ v, html: full.html });
   };
   const restore = async (v: Version) => {
-    if (!confirm(`Version ${v.id} („${v.summary}") wiederherstellen? Der aktuelle Stand wird ersetzt – er bleibt als Version erhalten, falls gespeichert.`)) return;
+    if (!confirm(t("confirmRestore", { id: v.id, summary: v.summary }))) return;
     await api("POST", `/rooms/${roomId}/versions/${v.id}/restore`);
     setPreview(null);
     setOpen(false);
@@ -228,11 +233,11 @@ function Versions({ roomId, versions, onChange }: { roomId: string; versions: Ve
 
   return (
     <div className="versions">
-      <button onClick={save}>Version speichern</button>
-      <button onClick={() => setOpen(!open)}>Versionen ({versions.length})</button>
+      <button onClick={save}>{t("saveVersion")}</button>
+      <button onClick={() => setOpen(!open)}>{t("versions", { n: versions.length })}</button>
       {open && (
         <div className="popover">
-          {versions.length === 0 && <p className="hint">Noch keine Versionen.</p>}
+          {versions.length === 0 && <p className="hint">{t("noVersions")}</p>}
           {versions.map((v) => (
             <div key={v.id} className="version">
               <div>
@@ -242,8 +247,8 @@ function Versions({ roomId, versions, onChange }: { roomId: string; versions: Ve
                 </div>
               </div>
               <div className="actions">
-                <button onClick={() => show(v)}>Ansehen</button>
-                <button onClick={() => restore(v)}>Wiederherstellen</button>
+                <button onClick={() => show(v)}>{t("view")}</button>
+                <button onClick={() => restore(v)}>{t("restore")}</button>
               </div>
             </div>
           ))}
@@ -253,12 +258,10 @@ function Versions({ roomId, versions, onChange }: { roomId: string; versions: Ve
         <div className="modal" onClick={() => setPreview(null)}>
           <div className="modal-body" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <strong>
-                Version #{preview.v.id}: {preview.v.summary}
-              </strong>
+              <strong>{t("versionTitle", { id: preview.v.id, summary: preview.v.summary })}</strong>
               <div>
-                <button onClick={() => restore(preview.v)}>Wiederherstellen</button>
-                <button onClick={() => setPreview(null)}>Schließen</button>
+                <button onClick={() => restore(preview.v)}>{t("restore")}</button>
+                <button onClick={() => setPreview(null)}>{t("close")}</button>
               </div>
             </div>
             {/* Rendered from our own server-side editor output (TipTap schema), not raw user HTML. */}

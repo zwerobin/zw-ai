@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
+import { useSettings } from "./settings";
 import remarkGfm from "remark-gfm";
 
 /**
@@ -28,6 +29,7 @@ export function Markdown({ text }: { text: string }) {
 }
 
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useSettings();
   const [copied, setCopied] = useState(false);
   const copy = (e: React.MouseEvent<HTMLButtonElement>) => {
     const code = e.currentTarget.parentElement?.querySelector("code")?.textContent ?? "";
@@ -39,19 +41,20 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   return (
     <div className="code">
       <button className="copy" onClick={copy}>
-        {copied ? "Kopiert" : "Kopieren"}
+        {copied ? t("copied") : t("copy")}
       </button>
       <pre>{children}</pre>
     </div>
   );
 }
 
-export function CopyButton({ text, label = "Kopieren" }: { text: string; label?: string }) {
+export function CopyButton({ text }: { text: string }) {
+  const { t } = useSettings();
   const [copied, setCopied] = useState(false);
   return (
     <button
       className="icon"
-      title="Antwort kopieren"
+      title={t("copyAnswer")}
       onClick={() =>
         navigator.clipboard.writeText(text).then(() => {
           setCopied(true);
@@ -59,7 +62,7 @@ export function CopyButton({ text, label = "Kopieren" }: { text: string; label?:
         })
       }
     >
-      {copied ? "✓ Kopiert" : `⧉ ${label}`}
+      {copied ? `✓ ${t("copied")}` : `⧉ ${t("copy")}`}
     </button>
   );
 }

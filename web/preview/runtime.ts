@@ -8,7 +8,7 @@ import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 declare global {
   interface Window {
     THREE: typeof THREE;
-    ZW: { view3d(code: string): void; reportError(e: unknown): void };
+    ZW: { view3d(code: string, theme?: "light" | "dark"): void; reportError(e: unknown): void };
   }
 }
 
@@ -24,14 +24,15 @@ window.addEventListener("error", (ev) => reportError(ev.error ?? ev.message));
 window.addEventListener("unhandledrejection", (ev) => reportError(ev.reason));
 
 /** 3D viewer: the AI code is a function body that receives (THREE, model) and adds meshes to model. */
-function view3d(code: string) {
+function view3d(code: string, theme: "light" | "dark" = "light") {
+  const dark = theme === "dark";
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf5f6f8);
+  scene.background = new THREE.Color(dark ? 0x1d2126 : 0xf5f6f8);
   const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1e7);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -64,7 +65,7 @@ function view3d(code: string) {
   sun.position.copy(center).add(new THREE.Vector3(radius, radius * 2, radius * 1.5));
 
   const gridSize = Math.pow(10, Math.ceil(Math.log10(radius * 2)));
-  const grid = new THREE.GridHelper(gridSize, 20, 0xb0b7c3, 0xd8dde5);
+  const grid = new THREE.GridHelper(gridSize, 20, dark ? 0x4a525c : 0xb0b7c3, dark ? 0x30363d : 0xd8dde5);
   grid.position.set(center.x, box.isEmpty() ? 0 : box.min.y, center.z);
   scene.add(grid);
 
