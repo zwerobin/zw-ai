@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+*.sqlite*
+.env*
+!.env.example
+# generated at build time (bun run build:preview)
+web/public/preview-runtime.js

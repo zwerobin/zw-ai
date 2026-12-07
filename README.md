@@ -15,7 +15,6 @@ A normal AI chat (like ChatGPT/Claude) with extras:
   "Nur Team" messages are for the people only (the AI does not answer).
 
 ```
-room/
   server/   Bun: REST API, WebSockets (chat + Yjs), AI (Azure OpenAI), SQLite
   web/      React + TipTap, Microsoft login (MSAL)
 ```
@@ -36,11 +35,9 @@ room/
      `access_as_user` (who can consent: admins and users), enabled.
    - **API permissions**: add *My APIs → ZW Raum → access_as_user*, then
      *Grant admin consent*.
-2. **GitHub repository variable** `ROOM_ENTRA_CLIENT_ID` = the client id
-   (`VITE_ENTRA_TENANT_ID` already exists for the portal).
-3. **DNS**: `room.horus.zw-lab.net` → the ingress load balancer IP (like the
+2. **DNS**: `room.horus.zw-lab.net` → the ingress load balancer IP (like the
    other `*.horus.zw-lab.net`).
-4. **Secret** in the cluster:
+3. **Secret** in the cluster:
    ```bash
    kubectl create secret generic room-secrets -n zworld \
      --from-literal=ENTRA_TENANT_ID="<tenant id>" \
@@ -51,11 +48,14 @@ room/
    Optional `AI_MODELS`: models users can pick per room, comma-separated Azure
    deployment names (first = default), e.g. `--from-literal=AI_MODELS="gpt-5-mini,gpt-5"`.
    Without it only `gpt-5-mini` is offered. Only list models deployed in Azure.
-5. Push to `main` → "Build Room Image" runs, then **Actions → Deploy Room**.
+4. **GitHub (this repo)**: secrets `DIGITALOCEAN_ACCESS_TOKEN`, `DO_CLUSTER_NAME`;
+   variables `ENTRA_CLIENT_ID` (app registration above) and `ENTRA_TENANT_ID`.
+5. Push to `main` → "Build Image" runs (image `zworld:ai-production-N`), then
+   **Actions → Deploy** (tick "Confirm deploy").
 
 ## Local development
 ```bash
-cd room && bun install
+bun install
 # server without Microsoft login and with a fake AI:
 DEV_AUTH=1 AI_MOCK=1 bun run dev:server
 # web app, logged in as a test user:

@@ -1,0 +1,86 @@
+# Collaboration room (room.horus.zw-lab.net): Bun server + web app, SQLite on a
+# volume. Single node, almost full -> ONE replica and zero-surge rollout (old
+# pod stops first, also required for the ReadWriteOnce volume).
+# Configuration comes from the hand-made secret "room-secrets" (see room/README.md).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: room-data
+  namespace: zworld
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: do-block-storage
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: room
+  namespace: zworld
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: room
+  template:
+    metadata:
+      labels:
+        app: room
+    spec:
+      securityContext:
+        runAsUser: 1000   # "bun" user of the image
+        runAsGroup: 1000
+        fsGroup: 1000     # lets it write the volume
+      containers:
+        - name: room
+          image: registry.digitalocean.com/zwe-container-registry/zworld:ai-production-latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: room-secrets
+          env:
+            - name: PUBLIC_URL
+              value: https://room.horus.zw-lab.net
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 30
+          resources:
+            # The node's CPU is ~98% *reserved* (actual use ~12%): keep the
+            # reservation small; the limit still allows short bursts.
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: room-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: room
+  namespace: zworld
+spec:
+  selector:
+    app: room
+  ports:
+    - port: 80
+      targetPort: 8080

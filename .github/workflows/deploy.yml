@@ -1,0 +1,51 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: Confirm deploy
+        required: true
+        type: boolean
+        default: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check deploy confirmation
+        run: |
+          if [ "${{ github.event.inputs.confirm_deploy }}" != "true" ]; then
+            echo "Deploy aborted: confirmation input was not set to true."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Save kubeconfig
+        run: doctl kubernetes cluster kubeconfig save ${{ secrets.DO_CLUSTER_NAME }}
+
+      - name: Ensure namespace
+        run: kubectl create namespace zworld --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Check secret
+        run: |
+          kubectl get secret room-secrets -n zworld >/dev/null || {
+            echo "::error::Secret room-secrets missing in namespace zworld - see README.md"; exit 1; }
+
+      - name: Apply manifests
+        run: |
+          kubectl apply -f k8s/room.yaml
+          kubectl apply -f k8s/room-ingress.yaml
+
+      - name: Restart (pull latest image)
+        run: kubectl rollout restart deployment/room -n zworld
+
+      - name: Wait for rollout
+        run: kubectl rollout status deployment/room -n zworld --timeout=300s

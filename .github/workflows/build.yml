@@ -1,0 +1,52 @@
+name: Build Image
+
+# ZW KI. Same registry repo as the portal ("zworld"), own tag prefix "ai"
+# -> no extra DOCR repository.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'k8s/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+env:
+  REGISTRY: registry.digitalocean.com/zwe-container-registry
+  IMAGE: zworld
+  TAG_PREFIX: ai
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Log in to DOCR
+        run: doctl registry login --expiry-seconds 600
+
+      # Entra ids are not secret -> repository variables (vars): ENTRA_CLIENT_ID
+      # (app registration of ZW KI) and ENTRA_TENANT_ID.
+      - name: Build & push
+        run: |
+          docker build \
+            --build-arg VITE_ENTRA_CLIENT_ID="${{ vars.ENTRA_CLIENT_ID }}" \
+            --build-arg VITE_ENTRA_TENANT_ID="${{ vars.ENTRA_TENANT_ID }}" \
+            -t $REGISTRY/$IMAGE:$TAG_PREFIX-production-latest \
+            -t $REGISTRY/$IMAGE:$TAG_PREFIX-production-${{ github.run_number }} .
+          docker push $REGISTRY/$IMAGE:$TAG_PREFIX-production-latest
+          docker push $REGISTRY/$IMAGE:$TAG_PREFIX-production-${{ github.run_number }}
+
+      # Only prune our own "ai" tags (the registry repo is shared with the portal).
+      - name: Prune old tags
+        continue-on-error: true
+        run: |
+          doctl registry repository list-tags $IMAGE --format Tag --no-header \
+            | grep -E "^${TAG_PREFIX}-production-[0-9]+$" | sort -t- -k3 -n -r | tail -n +6 \
+            | xargs -r -I{} doctl registry repository delete-tag $IMAGE {} --force
