@@ -285,3 +285,119 @@ test("security headers: strict CSP for the app, own no-network CSP for the previ
   expect(fcsp).toContain("frame-ancestors 'self'");
   expect(await frame.text()).toContain("frame-ready");
 });
+
+// ---- hardening (security review 2026-12-07) ----
+
+/** Minimal ZIP with one deflated entry; declaredSize may lie (zip bomb). */
+function zipWith(name: string, content: Uint8Array, declaredSize = content.byteLength): Uint8Array<ArrayBuffer> {
+  const { deflateRawSync } = require("node:zlib");
+  const data: Uint8Array = deflateRawSync(content);
+  const n = new TextEncoder().encode(name);
+  const local = new DataView(new ArrayBuffer(30));
+  local.setUint32(0, 0x04034b50, true);
+  local.setUint16(8, 8, true);
+  local.setUint32(18, data.byteLength, true);
+  local.setUint32(22, declaredSize, true);
+  local.setUint16(26, n.byteLength, true);
+  const central = new DataView(new ArrayBuffer(46));
+  central.setUint32(0, 0x02014b50, true);
+  central.setUint16(10, 8, true);
+  central.setUint32(20, data.byteLength, true);
+  central.setUint32(24, declaredSize, true);
+  central.setUint16(28, n.byteLength, true);
+  central.setUint32(42, 0, true);
+  const cdOffset = 30 + n.byteLength + data.byteLength;
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, 1, true);
+  end.setUint16(10, 1, true);
+  end.setUint32(12, 46 + n.byteLength, true);
+  end.setUint32(16, cdOffset, true);
+  return new Uint8Array(Buffer.concat([new Uint8Array(local.buffer), n, data, new Uint8Array(central.buffer), n, new Uint8Array(end.buffer)]));
+}
+
+test("zip bombs are refused before unpacking (declared size too big, or a lying size)", async () => {
+  const { assertSafeZip } = await import("./files");
+  const big = new Uint8Array(50 * 1024 * 1024); // 50 MB of zeros -> ~50 KB compressed
+  expect(() => assertSafeZip(zipWith("word/document.xml", big))).toThrow();
+  expect(() => assertSafeZip(zipWith("word/document.xml", big, 1000))).toThrow();
+  expect(() => assertSafeZip(zipWith("word/document.xml", new TextEncoder().encode("<w:document/>")))).not.toThrow();
+
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Bomb" })).body;
+  const form = new FormData();
+  form.append("file", new File([zipWith("xl/worksheets/sheet1.xml", big, 1000)], "bomb.xlsx"));
+  const res = await fetch(`${BASE}/api/rooms/${room.id}/files`, { method: "POST", headers: { Authorization: "Bearer anna@x" }, body: form });
+  expect(res.status).toBe(422);
+});
+
+test("malformed doc messages close only that socket, the server keeps running", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Crash" })).body;
+  for (const frame of [new Uint8Array(0), new Uint8Array([0])]) {
+    const { body } = await api("anna@x", "POST", `/rooms/${room.id}/ticket`);
+    const ws = new WebSocket(`ws://localhost:${PORT}/ws/doc/${room.id}?ticket=${body.ticket}`);
+    ws.binaryType = "arraybuffer";
+    await new Promise((r) => (ws.onopen = r));
+    const closed = new Promise<number>((r) => (ws.onclose = (e) => r(e.code)));
+    ws.send(frame);
+    expect(await closed).toBe(1003);
+  }
+  // A broken Yjs update (Yjs catches it itself): no crash either.
+  const d = await docClient("anna@x", room.id);
+  d.provider.ws?.send(new Uint8Array([0, 2, 200, 1, 2, 3]));
+  await Bun.sleep(200);
+  d.provider.destroy();
+  expect((await api("anna@x", "GET", "/me")).status).toBe(200);
+});
+
+test("tickets are single use", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Ticket" })).body;
+  const { body } = await api("anna@x", "POST", `/rooms/${room.id}/ticket`);
+  const first = new WebSocket(`ws://localhost:${PORT}/ws/chat/${room.id}?ticket=${body.ticket}`);
+  await new Promise((r) => (first.onopen = r));
+  const second = new WebSocket(`ws://localhost:${PORT}/ws/chat/${room.id}?ticket=${body.ticket}`);
+  const result = await new Promise((r) => {
+    second.onopen = () => r("open");
+    second.onerror = () => r("refused");
+  });
+  expect(result).toBe("refused");
+  first.close();
+});
+
+test("deleting a chat while its document is open: sockets closed, nothing saved, server alive", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Delete me" })).body;
+  const d = await docClient("anna@x", room.id);
+  d.doc.getXmlFragment("default").insert(0, [new Y.XmlElement("paragraph")]);
+  const closed = new Promise<void>((r) => d.provider.ws?.addEventListener("close", () => r()));
+  expect((await api("anna@x", "DELETE", `/rooms/${room.id}`)).status).toBe(200);
+  await closed;
+  d.provider.destroy();
+  await Bun.sleep(2300); // longer than the debounced save
+  expect((await api("anna@x", "GET", "/me")).status).toBe(200);
+});
+
+test("removed member: document socket is closed too", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Kick" })).body;
+  const ben = (await api("anna@x", "GET", "/users")).body.find((u: any) => u.email === "ben@x");
+  await api("anna@x", "POST", `/rooms/${room.id}/members`, { userId: ben.id });
+  const d = await docClient("ben@x", room.id);
+  d.provider.shouldConnect = false; // no reconnect
+  const code = new Promise<number>((r) => d.provider.ws?.addEventListener("close", (e: any) => r(e.code)));
+  await api("anna@x", "DELETE", `/rooms/${room.id}/members/${ben.id}`);
+  expect(await code).toBe(4003);
+  d.provider.destroy();
+});
+
+test("unknown node types in a document (modified client) don't break reading it", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Schema" })).body;
+  const d = await docClient("anna@x", room.id);
+  const p = new Y.XmlElement("paragraph");
+  p.insert(0, [new Y.XmlText("hallo")]);
+  d.doc.getXmlFragment("default").insert(0, [new Y.XmlElement("evilNode"), p]);
+  await Bun.sleep(200);
+  const v = await api("anna@x", "POST", `/rooms/${room.id}/versions`, { summary: "x" });
+  expect(v.status).toBe(201);
+  const html = (await api("anna@x", "GET", `/rooms/${room.id}/versions/${v.body.id}`)).body.html;
+  expect(html).toContain("hallo");
+  expect(html).not.toContain("evil");
+  d.provider.destroy();
+});

@@ -36,6 +36,10 @@ export const config = {
 
 export function assertConfig(): void {
   if (config.devAuth) {
+    // Never on a real server: anyone could sign in as anyone.
+    if (config.publicUrl.startsWith("https://") || process.env.NODE_ENV === "production") {
+      throw new Error("DEV_AUTH=1 is only allowed locally (PUBLIC_URL is https / NODE_ENV=production)");
+    }
     console.warn("WARNING: DEV_AUTH=1 - Microsoft login is DISABLED (local development only)");
     return;
   }

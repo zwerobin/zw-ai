@@ -29,7 +29,7 @@ export async function verifyToken(token: string): Promise<AuthUser> {
   }
   let payload: JWTPayload & Record<string, unknown>;
   try {
-    ({ payload } = await jwtVerify(token, jwks!, { issuer: issuers, audience: audiences }));
+    ({ payload } = await jwtVerify(token, jwks!, { issuer: issuers, audience: audiences, algorithms: ["RS256"] }));
   } catch {
     throw new AuthError("Invalid or expired login");
   }

@@ -17,6 +17,8 @@ export const APP_CSP = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   `connect-src 'self' ${wsOrigin} ${MICROSOFT}`,
+  // Also stops the AI preview frame from navigating itself to another site
+  // (a sandbox can't prevent that) - so it can't carry data out that way.
   `frame-src 'self' ${MICROSOFT}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
@@ -38,13 +40,18 @@ export const PREVIEW_CSP = [
   "form-action 'none'",
   "base-uri 'none'",
   "frame-ancestors 'self'",
+  // Even if opened directly (not in our iframe): own opaque origin, scripts only.
+  "sandbox allow-scripts",
+  // Firefox: no WebRTC (could leak data around connect-src); other browsers ignore it.
+  "webrtc 'block'",
 ].join("; ");
 
 const COMMON: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Resource-Policy": "same-origin",
   "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()",
-  ...(https ? { "Strict-Transport-Security": "max-age=31536000" } : {}),
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), display-capture=()",
+  ...(https ? { "Strict-Transport-Security": "max-age=31536000; includeSubDomains" } : {}),
 };
 
 /** Adds the security headers to every response (kind decides the CSP). */
@@ -60,6 +67,8 @@ export function secure(res: Response, kind: "app" | "api" | "preview"): Response
   } else {
     h.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
     h.set("X-Frame-Options", "DENY");
+    // Chat data must not end up in browser or proxy caches.
+    if (!h.has("Cache-Control")) h.set("Cache-Control", "no-store");
   }
   return res;
 }

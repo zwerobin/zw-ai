@@ -10,6 +10,9 @@ import { useSettings } from "./settings";
  *    access to this app, its login, cookies or storage
  *  - the code is handed over via postMessage; messages are only accepted from
  *    our own frame (ready / error / STL data)
+ *  - navigating the frame to another site is blocked by the app's CSP
+ *    (frame-src: only this app and the Microsoft login) - tested
+ *  - STL downloads only right after a click on "STL" (no downloads by the code itself)
  */
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Modell";
 
@@ -28,6 +31,8 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
   const [info, setInfo] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  /** Time of the last click on "STL" (downloads are only accepted shortly after). */
+  const stlRequested = useRef(0);
 
   useEffect(() => {
     if (!current) return;
@@ -54,7 +59,9 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
       if (d?.type === "ready" && d.size) {
         setInfo(`${d.meshes === 1 ? t("part") : t("parts", { n: d.meshes })} · ${Math.round(d.size.x)} × ${Math.round(d.size.y)} × ${Math.round(d.size.z)} mm`);
       }
-      if (d?.type === "stl" && d.buffer instanceof ArrayBuffer) {
+      const clicked = Date.now() - stlRequested.current < 10_000;
+      if (d?.type === "stl" && d.buffer instanceof ArrayBuffer && current?.kind === "3d" && clicked && d.buffer.byteLength >= 84) {
+        stlRequested.current = 0;
         const url = URL.createObjectURL(new Blob([d.buffer], { type: "model/stl" }));
         const a = document.createElement("a");
         a.href = url;
@@ -90,7 +97,13 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
             <button onClick={() => post({ type: "reset-view" })} title={t("resetView")}>
               ⟲
             </button>
-            <button onClick={() => post({ type: "export-stl" })} title={t("stlTitle")}>
+            <button
+              onClick={() => {
+                stlRequested.current = Date.now();
+                post({ type: "export-stl" });
+              }}
+              title={t("stlTitle")}
+            >
               ⬇ STL
             </button>
           </>

@@ -23,7 +23,7 @@ import {
   type Message,
   type Version,
 } from "./db";
-import { getDocHtml, setDocHtml } from "./docs";
+import { closeDocConnectionsOf, getDocHtml, setDocHtml } from "./docs";
 
 export const DEFAULT_TITLE = "Neuer Chat";
 
@@ -36,10 +36,34 @@ export interface ChatSocket {
 const sockets = new Map<string, Set<ChatSocket>>();
 const aiQueues = new Map<string, Promise<void>>();
 const running = new Map<string, AbortController>();
+/** Chats with an AI run waiting behind the current one (at most ONE: it reads the newest messages anyway). */
+const pending = new Set<string>();
+/** Stop pressed while a run was waiting: skip it. */
+const cancelled = new Set<string>();
+
+/** Per-person limit for AI requests (protects against runaway costs). */
+const AI_LIMIT = 40;
+const AI_WINDOW_MS = 10 * 60_000;
+const aiUsage = new Map<string, number[]>();
+function allowAi(userId: string): boolean {
+  const now = Date.now();
+  const recent = (aiUsage.get(userId) ?? []).filter((t) => now - t < AI_WINDOW_MS);
+  if (recent.length >= AI_LIMIT) {
+    aiUsage.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  aiUsage.set(userId, recent);
+  return true;
+}
 
 /** How much chat history the AI sees; file contents only for the most recent turns. */
 const HISTORY_LIMIT = 40;
 const FILE_CONTENT_TURNS = 10;
+/** Upper bounds for one AI request (file texts / images, the document). */
+const MAX_FILE_CHARS_PER_RUN = 300_000;
+const MAX_IMAGES_PER_RUN = 10;
+const MAX_DOC_CHARS = 200_000;
 
 export function broadcast(roomId: string, event: unknown): void {
   const data = JSON.stringify(event);
@@ -72,6 +96,7 @@ export function kickFromRoom(roomId: string, userId: string): void {
   for (const s of [...(sockets.get(roomId) ?? [])]) {
     if (s.data.user.id === userId) s.close(4003, "removed from room");
   }
+  closeDocConnectionsOf(roomId, userId);
 }
 
 const parseIds = (json?: string | null): string[] => {
@@ -106,13 +131,19 @@ export function publicVersion(v: Omit<Version, "html">) {
   return { id: v.id, author: v.author_label, summary: v.summary, createdAt: v.created_at };
 }
 
-/** A message from a person; toAI = the AI should answer. Files must be the sender's uploads in this chat. */
-export function handleSend(roomId: string, user: AuthUser, text: string, toAI: boolean, fileIds: string[] = []): void {
+/**
+ * A message from a person; toAI = the AI should answer. Files must be the
+ * sender's uploads in this chat. Returns an error text for the sender, if any.
+ */
+export function handleSend(roomId: string, user: AuthUser, text: string, toAI: boolean, fileIds: string[] = []): string | void {
   const trimmed = text.trim().slice(0, 20_000);
   const files = [...new Set(fileIds)]
     .slice(0, 10)
     .filter((id) => getFile(roomId, id)?.user_id === user.id);
   if (!trimmed && files.length === 0) return;
+  if (toAI && !allowAi(user.id)) {
+    return "Du hast in den letzten 10 Minuten sehr viele KI-Anfragen gestellt. Bitte warte kurz.";
+  }
   const msg = addMessage({
     room_id: roomId,
     user_id: user.id,
@@ -126,6 +157,7 @@ export function handleSend(roomId: string, user: AuthUser, text: string, toAI: b
 
 /** Stop button: aborts the running answer (whatever was written so far is kept). */
 export function stopAi(roomId: string): void {
+  if (pending.has(roomId)) cancelled.add(roomId);
   running.get(roomId)?.abort();
 }
 
@@ -141,8 +173,17 @@ export function regenerate(roomId: string): void {
 
 /** One AI run per chat at a time; further requests wait their turn. */
 function enqueueAi(roomId: string): void {
+  if (pending.has(roomId)) return; // the waiting run will see this message too
+  cancelled.delete(roomId);
+  pending.add(roomId);
   const previous = aiQueues.get(roomId) ?? Promise.resolve();
-  const next = previous.then(() => answer(roomId)).catch((e) => console.error("AI run failed:", e));
+  const next = previous
+    .then(() => {
+      pending.delete(roomId);
+      if (cancelled.delete(roomId)) return;
+      return answer(roomId);
+    })
+    .catch((e) => console.error("AI run failed:", e));
   aiQueues.set(roomId, next);
   next.finally(() => {
     if (aiQueues.get(roomId) === next) aiQueues.delete(roomId);
@@ -151,16 +192,26 @@ function enqueueAi(roomId: string): void {
 
 function historyFor(roomId: string): ChatTurn[] {
   const messages = recentMessages(roomId, HISTORY_LIMIT);
-  return messages.map((m, i) => {
+  // Budget for file contents, newest first (older files then only by name).
+  let chars = MAX_FILE_CHARS_PER_RUN;
+  let images = MAX_IMAGES_PER_RUN;
+  const included = new Set<string>();
+  for (let i = messages.length - 1; i >= Math.max(0, messages.length - FILE_CONTENT_TURNS); i--) {
+    for (const id of parseIds(messages[i]!.attachments)) {
+      const f = getFile(roomId, id);
+      if (!f) continue;
+      if (f.kind === "image" ? images-- > 0 : (chars -= (f.text ?? "").length) >= 0) included.add(id);
+    }
+  }
+  return messages.map((m) => {
     const ids = parseIds(m.attachments);
-    const recent = i >= messages.length - FILE_CONTENT_TURNS;
     const files: TurnFile[] = [];
     const names: string[] = [];
     for (const id of ids) {
       const f = getFile(roomId, id);
       if (!f) continue;
       names.push(f.name);
-      if (!recent) continue;
+      if (!included.has(id)) continue;
       files.push(
         f.kind === "image"
           ? { name: f.name, kind: "image", dataUrl: `data:${f.mime};base64,${Buffer.from(f.data!).toString("base64")}` }
@@ -175,6 +226,10 @@ function historyFor(roomId: string): ChatTurn[] {
       fileNames: names,
     };
   });
+}
+
+function limitDoc(html: string): string {
+  return html.length > MAX_DOC_CHARS ? `${html.slice(0, MAX_DOC_CHARS)}\n[… Dokument gekürzt: zu lang für den Kontext]` : html;
 }
 
 async function answer(roomId: string): Promise<void> {
@@ -196,7 +251,7 @@ async function answer(roomId: string): Promise<void> {
         model,
         title: room.name,
         participants: membersOf(roomId).map((u) => u.name),
-        documentHtml: getDocHtml(roomId),
+        documentHtml: limitDoc(getDocHtml(roomId)),
         preview: current ? { kind: current.kind, title: current.title, code: current.code } : null,
         history: historyFor(roomId),
       },

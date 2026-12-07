@@ -1,5 +1,6 @@
 // Uploaded files: text is extracted once on upload (PDF, Word, Excel, text);
 // images are kept as bytes and shown to the model directly (vision).
+import { inflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 import mammoth from "mammoth";
 import { extractText } from "unpdf";
@@ -63,6 +64,58 @@ async function excelToText(bytes: Uint8Array): Promise<string> {
   return parts.join("\n\n");
 }
 
+/** Limits for .docx/.xlsx (ZIP archives): a few MB can unpack to gigabytes ("zip bomb"). */
+const ZIP_MAX_ENTRIES = 5_000;
+const ZIP_MAX_TOTAL = 40 * 1024 * 1024;
+
+/**
+ * Checks a ZIP archive BEFORE mammoth/exceljs unpack it: entry count, total
+ * size, and that every entry really unpacks to no more than it declares
+ * (the declared sizes could lie, so each entry is test-inflated with a hard cap).
+ */
+export function assertSafeZip(bytes: Uint8Array): void {
+  const bad = () => new FileError("Datei ist beschädigt oder entpackt zu groß");
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (o: number) => dv.getUint16(o, true);
+  const u32 = (o: number) => dv.getUint32(o, true);
+  let eocd = -1;
+  for (let i = bytes.byteLength - 22; i >= Math.max(0, bytes.byteLength - 65_557); i--) {
+    if (u32(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw bad();
+  const count = u16(eocd + 10);
+  let p = u32(eocd + 16);
+  if (count > ZIP_MAX_ENTRIES) throw bad();
+  let total = 0;
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > bytes.byteLength || u32(p) !== 0x02014b50) throw bad();
+    const method = u16(p + 10);
+    const compressed = u32(p + 20);
+    const size = u32(p + 24);
+    const local = u32(p + 42);
+    if (compressed === 0xffffffff || size === 0xffffffff || local === 0xffffffff) throw bad(); // ZIP64: not needed for Office files
+    total += size;
+    if (total > ZIP_MAX_TOTAL) throw bad();
+    if (local + 30 > bytes.byteLength || u32(local) !== 0x04034b50) throw bad();
+    const start = local + 30 + u16(local + 26) + u16(local + 28);
+    const data = bytes.subarray(start, start + compressed);
+    if (data.byteLength !== compressed) throw bad();
+    if (method === 8) {
+      try {
+        inflateRawSync(data, { maxOutputLength: Math.max(size, 1) });
+      } catch {
+        throw bad();
+      }
+    } else if (method !== 0 || compressed !== size) {
+      throw bad();
+    }
+    p += 46 + u16(p + 28) + u16(p + 30) + u16(p + 32);
+  }
+}
+
 export async function extract(name: string, bytes: Uint8Array): Promise<Extracted> {
   if (bytes.byteLength > MAX_FILE_BYTES) throw new FileError("Datei ist größer als 15 MB", 413);
   const e = ext(name);
@@ -77,6 +130,7 @@ export async function extract(name: string, bytes: Uint8Array): Promise<Extracte
       if (!t) throw new FileError("Aus dem PDF ließ sich kein Text lesen (eingescannt?)");
       return { kind: "text", text: t, mime: "application/pdf" };
     }
+    if (e === "docx" || e === "xlsx") assertSafeZip(bytes);
     if (e === "docx") {
       const { value } = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
       return { kind: "text", text: truncate(value), mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };

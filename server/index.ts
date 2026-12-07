@@ -5,7 +5,7 @@ import type { ServerWebSocket } from "bun";
 import { AuthError, bearer, verifyToken, type AuthUser } from "./auth";
 import { assertConfig, config } from "./config";
 import * as db from "./db";
-import { closeDocConnection, getDocHtml, getDocJson, handleDocMessage, openDocConnection, setDocHtml } from "./docs";
+import { closeDocConnection, dropDoc, getDocHtml, getDocJson, handleDocMessage, MAX_DOC_MESSAGE_BYTES, openDocConnection, setDocHtml } from "./docs";
 import { fileName, toDocx } from "./export";
 import { extract, FileError, MAX_FILE_BYTES } from "./files";
 import { previewFrame, secure } from "./security";
@@ -24,6 +24,14 @@ import {
 } from "./live";
 
 assertConfig();
+
+// Last line of defence: in Bun an exception in a WebSocket handler or timer
+// ends the whole process. Log it instead of taking the app down for everyone.
+process.on("uncaughtException", (e) => console.error("Uncaught exception:", e));
+process.on("unhandledRejection", (e) => console.error("Unhandled rejection:", e));
+
+/** Bigger request bodies are refused by Bun itself (uploads are max 15 MB + form overhead). */
+const MAX_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -104,6 +112,7 @@ async function api(request: Request, path: string[]): Promise<Response> {
     if (method === "DELETE") {
       if (room.created_by !== user.id) return fail(403, "Nur wer den Raum angelegt hat, kann ihn löschen");
       for (const m of db.membersOf(roomId)) kickFromRoom(roomId, m.id);
+      dropDoc(roomId); // before deleting: an open document must not be saved afterwards
       db.deleteRoom(roomId);
       return json({ deleted: true });
     }
@@ -243,6 +252,7 @@ async function serveStatic(pathname: string): Promise<Response> {
 
 const server = Bun.serve<WsData, never>({
   port: config.port,
+  maxRequestBodySize: MAX_BODY_BYTES,
   async fetch(request, srv) {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -255,7 +265,9 @@ const server = Bun.serve<WsData, never>({
     // /ws/chat/<roomId>?ticket=…  and  /ws/doc/<roomId>?ticket=…
     const ws = /^\/ws\/(chat|doc)\/([\w-]+)$/.exec(pathname);
     if (ws) {
-      const ticket = tickets.get(url.searchParams.get("ticket") ?? "");
+      const key = url.searchParams.get("ticket") ?? "";
+      const ticket = tickets.get(key);
+      tickets.delete(key); // single use (it appears in access logs)
       const roomId = ws[2]!;
       if (!ticket || ticket.expires < Date.now() || ticket.roomId !== roomId) {
         return new Response("Invalid ticket", { status: 401 });
@@ -278,38 +290,54 @@ const server = Bun.serve<WsData, never>({
     return secure(await serveStatic(pathname), "app");
   },
   websocket: {
+    maxPayloadLength: MAX_DOC_MESSAGE_BYTES + 1024, // bigger frames: Bun closes the socket
     open(ws: ServerWebSocket<WsData>) {
       if (ws.data.kind === "chat") joinRoom(ws.data.roomId, ws as any);
       else openDocConnection(ws.data.roomId, ws);
     },
     message(ws: ServerWebSocket<WsData>, message) {
-      // Membership may have changed since the socket was opened.
-      if (!db.isMember(ws.data.roomId, ws.data.user.id)) return void ws.close(4003, "not a member");
-      if (ws.data.kind === "doc") {
-        if (typeof message !== "string") handleDocMessage(ws.data.roomId, ws, new Uint8Array(message));
-        return;
-      }
-      if (typeof message !== "string") return;
-      let event: any;
       try {
-        event = JSON.parse(message);
-      } catch {
-        return;
-      }
-      if (event?.type === "send" && typeof event.text === "string") {
-        const fileIds = Array.isArray(event.fileIds) ? event.fileIds.filter((x: unknown) => typeof x === "string") : [];
-        handleSend(ws.data.roomId, ws.data.user, event.text, event.toAI !== false, fileIds);
-      } else if (event?.type === "stop") {
-        stopAi(ws.data.roomId);
-      } else if (event?.type === "regenerate") {
-        regenerate(ws.data.roomId);
+        onSocketMessage(ws, message);
+      } catch (e) {
+        // Malformed input from one client: close only that socket.
+        console.warn(`Closing ${ws.data.kind} socket of ${ws.data.user.id}:`, (e as Error)?.message ?? e);
+        ws.close(1003, "invalid message");
       }
     },
     close(ws: ServerWebSocket<WsData>) {
-      if (ws.data.kind === "chat") leaveRoom(ws.data.roomId, ws as any);
-      else closeDocConnection(ws.data.roomId, ws);
+      try {
+        if (ws.data.kind === "chat") leaveRoom(ws.data.roomId, ws as any);
+        else closeDocConnection(ws.data.roomId, ws);
+      } catch (e) {
+        console.error("Error while closing socket:", e);
+      }
     },
   },
 });
+
+function onSocketMessage(ws: ServerWebSocket<WsData>, message: string | Buffer): void {
+  // Membership may have changed since the socket was opened.
+  if (!db.isMember(ws.data.roomId, ws.data.user.id)) return void ws.close(4003, "not a member");
+  if (ws.data.kind === "doc") {
+    if (typeof message !== "string") handleDocMessage(ws.data.roomId, ws, new Uint8Array(message));
+    return;
+  }
+  if (typeof message !== "string") return;
+  let event: any;
+  try {
+    event = JSON.parse(message);
+  } catch {
+    return;
+  }
+  if (event?.type === "send" && typeof event.text === "string") {
+    const fileIds = Array.isArray(event.fileIds) ? event.fileIds.filter((x: unknown) => typeof x === "string") : [];
+    const error = handleSend(ws.data.roomId, ws.data.user, event.text, event.toAI !== false, fileIds);
+    if (error) ws.send(JSON.stringify({ type: "error", message: error }));
+  } else if (event?.type === "stop") {
+    stopAi(ws.data.roomId);
+  } else if (event?.type === "regenerate") {
+    regenerate(ws.data.roomId);
+  }
+}
 
 console.log(`Room server on http://localhost:${server.port}`);

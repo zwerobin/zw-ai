@@ -163,6 +163,7 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
               </div>
             )}
             {chat.aiBusy && !chat.streaming && <p className="hint thinking">{t("thinking")}</p>}
+            {chat.notice && <p className="offline">{chat.notice}</p>}
           </div>
         </div>
 

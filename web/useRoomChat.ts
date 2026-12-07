@@ -8,6 +8,8 @@ export interface RoomChat {
   aiBusy: boolean;
   online: { id: string; name: string }[];
   connected: boolean;
+  /** Server notice for this user (e.g. AI request limit reached) */
+  notice: string | null;
   send(text: string, toAI: boolean, fileIds?: string[]): void;
   stop(): void;
   regenerate(): void;
@@ -28,6 +30,7 @@ export function useRoomChat(roomId: string, callbacks: Callbacks): RoomChat {
   const [aiBusy, setAiBusy] = useState(false);
   const [online, setOnline] = useState<{ id: string; name: string }[]>([]);
   const [connected, setConnected] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const cb = useRef(callbacks);
   cb.current = callbacks;
@@ -83,6 +86,10 @@ export function useRoomChat(roomId: string, callbacks: Callbacks): RoomChat {
             case "room":
               cb.current.onRoom?.(ev.room);
               break;
+            case "error":
+              setNotice(String(ev.message ?? ""));
+              setTimeout(() => setNotice(null), 8000);
+              break;
           }
         };
         ws.onclose = (e) => {
@@ -113,5 +120,5 @@ export function useRoomChat(roomId: string, callbacks: Callbacks): RoomChat {
   const stop = useCallback(() => socket.current?.send(JSON.stringify({ type: "stop" })), []);
   const regenerate = useCallback(() => socket.current?.send(JSON.stringify({ type: "regenerate" })), []);
 
-  return { messages, streaming, aiBusy, online, connected, send, stop, regenerate };
+  return { messages, streaming, aiBusy, online, connected, notice, send, stop, regenerate };
 }

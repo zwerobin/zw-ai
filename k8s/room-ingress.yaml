@@ -9,7 +9,7 @@ metadata:
     # (default 60s would drop them every minute).
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-body-size: "2m"
+    nginx.ingress.kubernetes.io/proxy-body-size: "16m" # uploads up to 15 MB (checked again by the app)
 spec:
   ingressClassName: nginx
   tls:
