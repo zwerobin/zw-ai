@@ -89,10 +89,19 @@ async function runtime(): Promise<string> {
  * embedding app window). 3D: shown in the viewer. HTML: the AI page replaces
  * the frame's document (CSP and sandbox stay in force).
  */
+/**
+ * WebRTC can reach the network around connect-src (Chrome/Safari don't know
+ * the "webrtc" CSP directive) - so the frame removes it before any AI code
+ * runs (the code guard on the server refuses such code as well).
+ */
+const NO_WEBRTC =
+  'for(const k of ["RTCPeerConnection","webkitRTCPeerConnection","mozRTCPeerConnection","RTCDataChannel","RTCSessionDescription","RTCIceCandidate","RTCRtpSender","RTCRtpReceiver","RTCRtpTransceiver"]){try{Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false})}catch(e){}}';
+
 const BOOTSTRAP = `
 (() => {
+  ${NO_WEBRTC}
   let loaded = false;
-  const errorHook = '<script>addEventListener("error",e=>parent.postMessage({type:"error",message:String(e.error&&e.error.message||e.message).slice(0,2000)},"*"));<\\/script>';
+  const errorHook = '<script>${NO_WEBRTC.replace(/"/g, '\\"').replace(/'/g, "\\'")};addEventListener("error",e=>parent.postMessage({type:"error",message:String(e.error&&e.error.message||e.message).slice(0,2000)},"*"));<\\/script>';
   addEventListener("message", (ev) => {
     if (ev.source !== parent || loaded || !ev.data || ev.data.type !== "load") return;
     loaded = true;

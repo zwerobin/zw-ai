@@ -6,7 +6,9 @@ import remarkGfm from "remark-gfm";
 /**
  * AI answers as formatted text (headings, lists, tables, code).
  * Safe: react-markdown does not render raw HTML from the text, and links only
- * open in a new tab without access to this page.
+ * open in a new tab without access to this page. Links to other sites show
+ * their real destination; links carrying a lot of data get a warning (an
+ * injected prompt could try to smuggle chat content out through a link).
  */
 export function Markdown({ text }: { text: string }) {
   return (
@@ -14,17 +16,40 @@ export function Markdown({ text }: { text: string }) {
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer">
-              {children}
-            </a>
-          ),
+          a: ({ href, children }) => <SafeLink href={href}>{children}</SafeLink>,
           pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
         }}
       >
         {text}
       </ReactMarkdown>
     </div>
+  );
+}
+
+/** Long query strings / path segments are typical for data hidden in a link. */
+const carriesData = (u: URL) => u.search.length + u.hash.length > 60 || u.pathname.split("/").some((p) => p.length > 60);
+
+function SafeLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const { t } = useSettings();
+  let url: URL | null = null;
+  try {
+    url = href ? new URL(href, location.href) : null;
+  } catch {
+    url = null;
+  }
+  const external = !!url && /^https?:$/.test(url.protocol) && url.host !== location.host;
+  const suspicious = external && carriesData(url!);
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={suspicious ? "link-warn" : undefined}
+      title={suspicious ? t("linkWarning", { host: url!.host }) : url?.href}
+    >
+      {children}
+      {external && <span className="link-host">{suspicious ? " ⚠" : ""} ↗ {url!.host.replace(/^www\./, "")}</span>}
+    </a>
   );
 }
 

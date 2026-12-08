@@ -1,21 +1,10 @@
 // End-to-end test of the room server with DEV_AUTH (bearer = email) and the mock AI.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 
-const PORT = 18000 + Math.floor(Math.random() * 1000);
-process.env.PORT = String(PORT);
-process.env.DEV_AUTH = "1";
-process.env.AI_MOCK = "1";
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "room-test-"));
-// Minimal web build for the tests (index page + a stub preview runtime).
-const STATIC = mkdtempSync(join(tmpdir(), "room-static-"));
-writeFileSync(join(STATIC, "index.html"), "<!doctype html><title>t</title>");
-writeFileSync(join(STATIC, "preview-runtime.js"), "window.ZW = { view3d() {} };");
-process.env.STATIC_DIR = STATIC;
+// Environment (port, DEV_AUTH, mock AI, temp dirs): server/test-env.ts (preloaded via bunfig.toml).
+const PORT = Number(process.env.PORT);
 
 const BASE = `http://localhost:${PORT}`;
 const api = async (who: string, method: string, path: string, body?: unknown) => {
@@ -400,4 +389,21 @@ test("unknown node types in a document (modified client) don't break reading it"
   expect(html).toContain("hallo");
   expect(html).not.toContain("evil");
   d.provider.destroy();
+});
+
+test("prompt injection: preview code with network access is refused; an unrequested wipe of the document too", async () => {
+  const room = (await api("anna@x", "POST", "/rooms", { name: "Injection" })).body;
+  const c = await chat("anna@x", room.id);
+  c.send("spion");
+  const refused = await c.waitFor((e) => e.type === "message" && e.message.kind === "ai");
+  expect(refused.message.text).toContain("abgelehnt");
+  expect((await api("anna@x", "GET", `/rooms/${room.id}/previews`)).body).toHaveLength(0);
+
+  const { setDocHtml, getDocHtml } = await import("./docs");
+  const long = `<h1>Angebot</h1><p>${"Wichtiger Inhalt. ".repeat(40)}</p>`;
+  setDocHtml(room.id, long);
+  c.send("schreib was ins dokument"); // mock: replaces the document with a short draft
+  await c.waitFor((e) => e.type === "message" && e.message.kind === "ai" && e.message.id !== refused.message.id);
+  expect(getDocHtml(room.id)).toContain("Wichtiger Inhalt");
+  c.ws.close();
 });
