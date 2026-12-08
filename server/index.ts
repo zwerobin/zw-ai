@@ -245,6 +245,8 @@ async function serveStatic(pathname: string): Promise<Response> {
       });
     }
   }
+  // Missing files (e.g. /favicon.ico) get a 404, not the app page.
+  if (/\.[a-z0-9]+$/i.test(pathname)) return new Response("Not found", { status: 404 });
   const index = Bun.file(join(root, "index.html"));
   if (await index.exists()) return new Response(index, { headers: { "Cache-Control": "no-cache" } });
   return new Response("Web app not built (run: bun run build)", { status: 404 });
