@@ -1,0 +1,43 @@
+# Helper pod for a RESTORE (not applied by the Deploy workflow) - see README
+# "Backup & restore". Mounts the data volume; the app must be scaled to 0 first.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: room-restore
+  namespace: zworld
+  labels:
+    app: room-restore
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: restore
+      image: registry.digitalocean.com/zwe-container-registry/zworld:ai-production-latest
+      command: ["sleep", "3600"]
+      env:
+        - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+          value: "0"
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: room-data
+    - name: tmp
+      emptyDir:
+        sizeLimit: 256Mi

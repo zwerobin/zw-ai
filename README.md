@@ -53,6 +53,40 @@ A normal AI chat (like ChatGPT/Claude) with extras:
 5. Push to `main` → "Build Image" runs (image `zworld:ai-production-N`), then
    **Actions → Deploy** (tick "Confirm deploy").
 
+## Backup & restore
+- **What:** the whole database (`/data/room.sqlite`: chats, documents, versions,
+  files, previews) every night at 02:00 (Europe/Berlin) - CronJob
+  `k8s/room-backup.yaml` (`server/backup.ts`): consistent copy via SQLite
+  `VACUUM INTO`, `integrity_check`, gzip, upload.
+- **Where:** Azure storage account `zwbackup` (resource group `zw-backup`,
+  Germany West Central, ZRS, soft delete 14 days, delete lock on the group),
+  container `zw-ai-backup`, blobs `room-<UTC time>.sqlite.gz`, deleted after
+  30 days (lifecycle rule).
+- **Access:** the cluster only has a SAS URL bound to the stored access policy
+  `upload` with **Create** permission (can't read, list, overwrite or delete).
+  Revoke it by deleting/changing that policy. Secret (made by hand):
+  ```bash
+  kubectl create secret generic room-backup -n zworld --from-literal=BACKUP_SAS_URL='<Blob SAS URL>'
+  ```
+- **Check:** `kubectl get jobs -n zworld -l app=room-backup` /
+  `kubectl logs -n zworld job/<name>` ("backup ok" with row counts).
+  Run once by hand: `kubectl create job -n zworld --from=cronjob/room-backup room-backup-manual`.
+- **Volume:** the PersistentVolume has reclaim policy `Retain` (deleting the
+  PVC does not delete the data).
+
+**Restore** (replaces the current database; the old one is kept next to it as
+`room.sqlite.before-restore-<time>`):
+1. Azure portal → `zwbackup` → container `zw-ai-backup` → pick a blob → Download.
+2. Stop the app: `kubectl scale deploy/room -n zworld --replicas=0`
+3. Helper pod: `kubectl apply -f k8s/room-restore-pod.yaml` and wait until it runs.
+4. `kubectl cp room-<time>.sqlite.gz zworld/room-restore:/tmp/backup.sqlite.gz`
+5. `kubectl exec -n zworld room-restore -- bun restore.js /tmp/backup.sqlite.gz /data`
+   (checks the backup first; a broken file replaces nothing; prints row counts)
+6. `kubectl delete pod -n zworld room-restore` and
+   `kubectl scale deploy/room -n zworld --replicas=1`
+
+Locally (test): `bun server/restore.ts <file.sqlite.gz> <data-dir>`.
+
 ## Local development
 ```bash
 bun install

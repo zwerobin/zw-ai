@@ -1,0 +1,113 @@
+# Nightly backup of the ZW KI database to Azure Blob Storage
+# (storage account "zwbackup", container "zw-ai-backup", resource group zw-backup).
+# Same image as the app: `bun backup.js` (server/backup.ts) makes a consistent
+# SQLite copy, verifies it and uploads it with a create-only SAS URL from the
+# hand-made secret "room-backup" (key BACKUP_SAS_URL). Restore: README.
+# Run once by hand:  kubectl create job -n zworld --from=cronjob/room-backup room-backup-manual
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: room-backup
+  namespace: zworld
+spec:
+  schedule: "0 2 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 604800 # keep finished jobs (and logs) for a week
+      template:
+        metadata:
+          labels:
+            app: room-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          # The data volume is ReadWriteOnce: run on the node where the app runs.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app: room
+                  topologyKey: kubernetes.io/hostname
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: registry.digitalocean.com/zwe-container-registry/zworld:ai-production-latest
+              imagePullPolicy: Always
+              command: ["bun", "backup.js"]
+              env:
+                - name: DATA_DIR
+                  value: /data
+                - name: TMPDIR
+                  value: /tmp
+                - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+                  value: "0"
+              envFrom:
+                - secretRef:
+                    name: room-backup
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: room-data
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi
+---
+# The backup job may only reach DNS and the backup storage account; nothing may reach it.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: room-backup-egress
+  namespace: zworld
+spec:
+  endpointSelector:
+    matchLabels:
+      app: room-backup
+  ingress: []
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: zwbackup.blob.core.windows.net
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
