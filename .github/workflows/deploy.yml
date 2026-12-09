@@ -43,6 +43,7 @@ jobs:
         run: |
           kubectl apply -f k8s/room.yaml
           kubectl apply -f k8s/room-ingress.yaml
+          kubectl apply -f k8s/room-networkpolicy.yaml
 
       - name: Restart (pull latest image)
         run: kubectl rollout restart deployment/room -n zworld

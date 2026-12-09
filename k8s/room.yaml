@@ -34,14 +34,26 @@ spec:
       labels:
         app: room
     spec:
+      # The app needs no Kubernetes API access.
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         runAsUser: 1000   # "bun" user of the image
         runAsGroup: 1000
         fsGroup: 1000     # lets it write the volume
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: room
           image: registry.digitalocean.com/zwe-container-registry/zworld:ai-production-latest
           imagePullPolicy: Always
+          # Hardened: read-only image, no extra Linux rights; only /data (volume)
+          # and /tmp (scratch, in memory) are writable.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           ports:
             - containerPort: 8080
           envFrom:
@@ -50,9 +62,16 @@ spec:
           env:
             - name: PUBLIC_URL
               value: https://ai.horus.zw-lab.net
+            - name: TMPDIR
+              value: /tmp
+            # read-only image: Bun must not try to write its transpiler cache
+            - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+              value: "0"
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
             periodSeconds: 10
@@ -72,6 +91,10 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: room-data
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service

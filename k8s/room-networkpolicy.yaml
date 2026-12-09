@@ -1,0 +1,58 @@
+# Network rules for ZW KI (enforced by Cilium on DOKS).
+#  - in:  only from the ingress controller (no other pod in the cluster can
+#         reach the app directly, bypassing the ingress)
+#  - out: only DNS, the Azure AI endpoint and the Microsoft login (token keys);
+#         the app can't reach the zwsite databases or anything else on the internet
+# Kubelet health checks come from the node and stay allowed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: room-ingress-only-from-nginx
+  namespace: zworld
+spec:
+  podSelector:
+    matchLabels:
+      app: room
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: zwe-production
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: room-egress
+  namespace: zworld
+spec:
+  endpointSelector:
+    matchLabels:
+      app: room
+  egress:
+    # DNS (via Cilium's DNS proxy, so the names below can be matched)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    # Azure AI (AI_BASE_URL) and the Microsoft login (JWKS keys for token checks)
+    - toFQDNs:
+        - matchName: zw-ai.services.ai.azure.com
+        - matchName: login.microsoftonline.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
