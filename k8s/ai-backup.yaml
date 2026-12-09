@@ -2,12 +2,12 @@
 # (storage account "zwbackup", container "zw-ai-backup", resource group zw-backup).
 # Same image as the app: `bun backup.js` (server/backup.ts) makes a consistent
 # SQLite copy, verifies it and uploads it with a create-only SAS URL from the
-# hand-made secret "room-backup" (key BACKUP_SAS_URL). Restore: README.
-# Run once by hand:  kubectl create job -n zworld --from=cronjob/room-backup room-backup-manual
+# hand-made secret "ai-backup" (key BACKUP_SAS_URL). Restore: README.
+# Run once by hand:  kubectl create job -n zworld --from=cronjob/ai-backup ai-backup-manual
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: room-backup
+  name: ai-backup
   namespace: zworld
 spec:
   schedule: "0 2 * * *"
@@ -23,7 +23,7 @@ spec:
       template:
         metadata:
           labels:
-            app: room-backup
+            app: ai-backup
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
@@ -56,7 +56,7 @@ spec:
                   value: "0"
               envFrom:
                 - secretRef:
-                    name: room-backup
+                    name: ai-backup
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -86,12 +86,12 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: room-backup-egress
+  name: ai-backup-egress
   namespace: zworld
 spec:
   endpointSelector:
     matchLabels:
-      app: room-backup
+      app: ai-backup
   ingress: []
   egress:
     - toEndpoints:

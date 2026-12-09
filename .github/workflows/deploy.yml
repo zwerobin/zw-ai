@@ -44,7 +44,7 @@ jobs:
           kubectl apply -f k8s/room.yaml
           kubectl apply -f k8s/room-ingress.yaml
           kubectl apply -f k8s/room-networkpolicy.yaml
-          kubectl apply -f k8s/room-backup.yaml
+          kubectl apply -f k8s/ai-backup.yaml
 
       - name: Restart (pull latest image)
         run: kubectl rollout restart deployment/room -n zworld

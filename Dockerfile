@@ -17,7 +17,7 @@ RUN bun run build \
 FROM oven/bun:1.3.14-slim
 WORKDIR /app
 COPY --from=build /app/server.js ./server.js
-# nightly backup (k8s/room-backup.yaml runs: bun backup.js)
+# nightly backup (k8s/ai-backup.yaml runs: bun backup.js)
 COPY --from=build /app/backup.js ./backup.js
 COPY --from=build /app/restore.js ./restore.js
 COPY --from=build /app/dist ./dist

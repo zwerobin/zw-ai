@@ -56,7 +56,7 @@ A normal AI chat (like ChatGPT/Claude) with extras:
 ## Backup & restore
 - **What:** the whole database (`/data/room.sqlite`: chats, documents, versions,
   files, previews) every night at 02:00 (Europe/Berlin) - CronJob
-  `k8s/room-backup.yaml` (`server/backup.ts`): consistent copy via SQLite
+  `k8s/ai-backup.yaml` (`server/backup.ts`): consistent copy via SQLite
   `VACUUM INTO`, `integrity_check`, gzip, upload.
 - **Where:** Azure storage account `zwbackup` (resource group `zw-backup`,
   Germany West Central, ZRS, soft delete 14 days, delete lock on the group),
@@ -66,11 +66,11 @@ A normal AI chat (like ChatGPT/Claude) with extras:
   `upload` with **Create** permission (can't read, list, overwrite or delete).
   Revoke it by deleting/changing that policy. Secret (made by hand):
   ```bash
-  kubectl create secret generic room-backup -n zworld --from-literal=BACKUP_SAS_URL='<Blob SAS URL>'
+  kubectl create secret generic ai-backup -n zworld --from-literal=BACKUP_SAS_URL='<Blob SAS URL>'
   ```
-- **Check:** `kubectl get jobs -n zworld -l app=room-backup` /
+- **Check:** `kubectl get jobs -n zworld -l app=ai-backup` /
   `kubectl logs -n zworld job/<name>` ("backup ok" with row counts).
-  Run once by hand: `kubectl create job -n zworld --from=cronjob/room-backup room-backup-manual`.
+  Run once by hand: `kubectl create job -n zworld --from=cronjob/ai-backup ai-backup-manual`.
 - **Volume:** the PersistentVolume has reclaim policy `Retain` (deleting the
   PVC does not delete the data).
 
