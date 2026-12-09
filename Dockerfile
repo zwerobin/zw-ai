@@ -1,6 +1,6 @@
 # Collaboration room: web app (Vite) + server (Bun), bundled into one image.
 # Exact versions (updated via Dependabot pull requests, not silently on rebuild).
-FROM oven/bun:1.3.14 AS build
+FROM oven/bun:1.4.5 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -14,7 +14,7 @@ RUN bun run build \
  && bun build server/backup.ts --target=bun --outfile=backup.js --minify \
  && bun build server/restore.ts --target=bun --outfile=restore.js --minify
 
-FROM oven/bun:1.3.14-slim
+FROM oven/bun:1.4.5-slim
 WORKDIR /app
 COPY --from=build /app/server.js ./server.js
 # nightly backup (k8s/ai-backup.yaml runs: bun backup.js)
