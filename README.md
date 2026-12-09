@@ -46,7 +46,7 @@ A normal AI chat (like ChatGPT/Claude) with extras:
      --from-literal=AI_API_KEY="<Azure OpenAI key>"
    ```
    Optional `AI_MODELS`: models users can pick per room, comma-separated Azure
-   deployment names (first = default), e.g. `--from-literal=AI_MODELS="gpt-5-mini,gpt-5"`.
+   deployment names (first = default), e.g. `--from-literal=AI_MODELS="gpt-6-luna,gpt-5.6-luna"` (current setup: gpt-6-luna default, gpt-5.6-luna as backup).
    Without it only `gpt-5-mini` is offered. Only list models deployed in Azure.
 4. **GitHub (this repo)**: secrets `DIGITALOCEAN_ACCESS_TOKEN`, `DO_CLUSTER_NAME`;
    variables `ENTRA_CLIENT_ID` (app registration above) and `ENTRA_TENANT_ID`.
