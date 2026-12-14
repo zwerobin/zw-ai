@@ -87,6 +87,12 @@ A normal AI chat (like ChatGPT/Claude) with extras:
 
 Locally (test): `bun server/restore.ts <file.sqlite.gz> <data-dir>`.
 
+**Restore tests** (at least once a year; record each one here):
+
+| Date | Backup | Result |
+|---|---|---|
+| 2026-12-14 | `room-2026-12-14T01-00-02-913Z.sqlite.gz` (nightly job) | Restored locally with `server/restore.ts`: integrity_check ok; 3 users, 6 chats, 33 messages, 5 documents (all readable as HTML), 5 versions, 1 file, 3 previews - **identical** to the live database as of the backup time (01:00 UTC). Test copies deleted afterwards. |
+
 ## Local development
 ```bash
 bun install
