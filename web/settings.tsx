@@ -40,7 +40,7 @@ const de = {
   confirmDeleteChat: "Chat „{name}“ mit Dokument und Versionen löschen?",
   confirmLeaveChat: "Chat „{name}“ verlassen?",
   hello: "Hallo {name}!",
-  startHint: "Starte einen neuen Chat oder wähle links einen vorhandenen.",
+  startHint: "Starte einen neuen Chat oder öffne einen vorhandenen aus der Liste.",
   error: "Fehler: {msg}",
   // profile
   profile: "Profil",
@@ -91,6 +91,12 @@ const de = {
   // document
   documentTitleBar: "📄 Dokument",
   hideDocument: "Dokument ausblenden",
+  menu: "Chats",
+  backToChat: "← Chat",
+  fullView: "Groß anzeigen (Chat ausblenden)",
+  exitFullView: "Chat wieder einblenden",
+  docUpdated: "📄 Dokument aktualisiert – ansehen",
+  previewReady: "🧊 Vorschau fertig – ansehen",
   documentLoading: "Dokument wird geladen …",
   download: "⬇ Herunterladen",
   downloading: "Lädt …",
@@ -142,6 +148,7 @@ const de = {
   parts: "{n} Teile",
   part: "1 Teil",
   previewHelp: "Ziehen = drehen, Rad = zoomen, Rechtsklick = verschieben",
+  previewHelpTouch: "1 Finger = drehen, 2 Finger = zoomen/verschieben",
   // errors
   somethingWrong: "Da ist etwas schiefgelaufen.",
   reload: "Neu laden",
@@ -166,7 +173,7 @@ const en: Record<Key, string> = {
   confirmDeleteChat: "Delete chat “{name}” including its document and versions?",
   confirmLeaveChat: "Leave chat “{name}”?",
   hello: "Hello {name}!",
-  startHint: "Start a new chat or pick one on the left.",
+  startHint: "Start a new chat or open one from the list.",
   error: "Error: {msg}",
   profile: "Profile",
   theme: "Theme",
@@ -214,6 +221,12 @@ const en: Record<Key, string> = {
     "Nobody found. You can invite colleagues who have opened the app before – send them the link, then they show up here.",
   documentTitleBar: "📄 Document",
   hideDocument: "Hide the document",
+  menu: "Chats",
+  backToChat: "← Chat",
+  fullView: "Show large (hide the chat)",
+  exitFullView: "Show the chat again",
+  docUpdated: "📄 Document updated – view",
+  previewReady: "🧊 Preview ready – view",
   documentLoading: "Loading document …",
   download: "⬇ Download",
   downloading: "Loading …",
@@ -264,6 +277,7 @@ const en: Record<Key, string> = {
   parts: "{n} parts",
   part: "1 part",
   previewHelp: "Drag = rotate, wheel = zoom, right-click = pan",
+  previewHelpTouch: "1 finger = rotate, 2 fingers = zoom/pan",
   somethingWrong: "Something went wrong.",
   reload: "Reload",
   signInFailed: "Sign-in failed: {msg}",
@@ -337,6 +351,19 @@ export function useSettings(): SettingsCtx {
 }
 
 /** "Neuer Chat" is stored as the default title; show it in the chosen language. */
+/** Phone-sized screen (sidebar as a drawer, document/preview full screen). */
+export const MOBILE_QUERY = "(max-width: 760px)";
+export function useIsMobile(): boolean {
+  const [mobile, setMobile] = useState(() => matchMedia(MOBILE_QUERY).matches);
+  useEffect(() => {
+    const mq = matchMedia(MOBILE_QUERY);
+    const on = () => setMobile(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return mobile;
+}
+
 export function useChatTitle() {
   const { t } = useSettings();
   return (name: string) => (name === "Neuer Chat" ? t("newChat") : name);

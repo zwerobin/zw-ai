@@ -17,13 +17,15 @@ export const colorOf = (s: string) => {
 };
 
 /** Shared document of a room: live co-editing; the AI writes into it on the server. */
-export function DocPanel({ roomId, title, me, versions, onVersionsChange, onClose }: {
+export function DocPanel({ roomId, title, me, versions, onVersionsChange, full, onToggleFull, onClose }: {
   roomId: string;
   /** chat title, used as file name */
   title: string;
   me: User;
   versions: Version[];
   onVersionsChange(): void;
+  full: boolean;
+  onToggleFull(): void;
   onClose(): void;
 }) {
   const { t } = useSettings();
@@ -80,14 +82,35 @@ export function DocPanel({ roomId, title, me, versions, onVersionsChange, onClos
         <strong>{t("documentTitleBar")}</strong>
         {editor && <Download roomId={roomId} title={title} editor={editor} />}
         <Versions roomId={roomId} versions={versions} onChange={onVersionsChange} />
-        <button className="icon" onClick={onClose} title={t("hideDocument")}>
-          ✕
-        </button>
+        <PanelButtons full={full} onToggleFull={onToggleFull} onClose={onClose} closeTitle={t("hideDocument")} />
       </div>
       <div className="doc-bar">{editor && <Toolbar editor={editor} />}</div>
       {!synced && <p className="hint">{t("documentLoading")}</p>}
       <EditorContent editor={editor} className="doc-scroll" />
     </section>
+  );
+}
+
+/** Desktop: show large / close. Phone: the panel is full screen, "← Chat" goes back. */
+export function PanelButtons({ full, onToggleFull, onClose, closeTitle }: {
+  full: boolean;
+  onToggleFull(): void;
+  onClose(): void;
+  closeTitle: string;
+}) {
+  const { t } = useSettings();
+  return (
+    <>
+      <button className="icon only-desktop" onClick={onToggleFull} title={t(full ? "exitFullView" : "fullView")}>
+        {full ? "⤡" : "⤢"}
+      </button>
+      <button className="icon only-desktop" onClick={onClose} title={closeTitle}>
+        ✕
+      </button>
+      <button className="back only-mobile" onClick={onClose}>
+        {t("backToChat")}
+      </button>
+    </>
   );
 }
 

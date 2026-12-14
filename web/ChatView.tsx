@@ -3,7 +3,7 @@ import { api, fileObjectUrl, uploadFile, type ChatMessage, type FileMeta, type P
 import { colorOf, DocPanel } from "./DocPanel";
 import { CopyButton, Markdown } from "./Markdown";
 import { PreviewPanel } from "./PreviewPanel";
-import { useChatTitle, useSettings } from "./settings";
+import { useChatTitle, useIsMobile, useSettings } from "./settings";
 import { useRoomChat } from "./useRoomChat";
 
 const time = (ms: number, locale: string) => new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
@@ -11,20 +11,30 @@ type Panel = "doc" | "preview" | null;
 const panelKey = (id: string) => `zw-room-panel:${id}`;
 
 /** One chat: normal AI chat; document window and sharing are extras. */
-export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
+export function ChatView({ roomId, me, models, onMenu, onListChanged, onLeft }: {
   roomId: string;
   me: User;
   models: { models: string[]; default: string };
+  /** phone: open the chat list */
+  onMenu(): void;
   onListChanged(): void;
   onLeft(): void;
 }) {
   const { t } = useSettings();
   const chatTitle = useChatTitle();
+  const mobile = useIsMobile();
   const [room, setRoom] = useState<Room | null>(null);
   const [members, setMembers] = useState<User[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
   // Right side: document OR preview (or nothing); remembered per chat.
-  const [panel, setPanelState] = useState<Panel>(() => (localStorage.getItem(panelKey(roomId)) as Panel) || null);
+  // (phone: panels are full screen, so a chat always opens on the conversation)
+  const [panel, setPanelState] = useState<Panel>(() =>
+    matchMedia("(max-width: 760px)").matches ? null : (localStorage.getItem(panelKey(roomId)) as Panel) || null
+  );
+  // Desktop: document/preview over the whole width (chat hidden).
+  const [full, setFull] = useState(false);
+  // Phone: the AI changed the document / built a preview -> offer it instead of jumping away from the answer.
+  const [hint, setHint] = useState<"doc" | "preview" | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -32,10 +42,24 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   const setPanel = useCallback(
     (p: Panel) => {
       setPanelState(p);
-      localStorage.setItem(panelKey(roomId), p ?? "");
+      setHint(null);
+      if (!p) setFull(false);
+      if (!matchMedia("(max-width: 760px)").matches) localStorage.setItem(panelKey(roomId), p ?? "");
     },
     [roomId]
   );
+  // Phone: an open document/preview is a screen of its own -> the back button/gesture closes it.
+  useEffect(() => {
+    if (!mobile || !panel) return;
+    history.pushState({ zwPanel: true }, "");
+    const onPop = () => setPanelState(null);
+    addEventListener("popstate", onPop);
+    return () => {
+      removeEventListener("popstate", onPop);
+      if (history.state?.zwPanel) history.back();
+    };
+  }, [mobile, panel]);
+
   const loadPreviews = useCallback(
     () => api<Preview[]>("GET", `/rooms/${roomId}/previews`).then(setPreviews, () => undefined),
     [roomId]
@@ -68,13 +92,16 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   const chat = useRoomChat(roomId, {
     onVersion: () => {
       loadVersions();
-      setPanel("doc"); // the AI wrote into the document: show it
+      // the AI wrote into the document: show it (phone: offer it, don't jump away)
+      if (matchMedia("(max-width: 760px)").matches) setHint("doc");
+      else setPanel("doc");
     },
     onPreview: (p) => {
       // The AI built a 3D model / view: open the preview on it.
       loadPreviews();
       setPreviewId(p.id);
-      setPanel("preview");
+      if (matchMedia("(max-width: 760px)").matches) setHint("preview");
+      else setPanel("preview");
     },
     onMembers: setMembers,
     onRoom: (r) => {
@@ -110,9 +137,14 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
   };
 
   return (
-    <div className={`chatview ${panel === "doc" || (panel === "preview" && previews.length) ? "with-doc" : ""}`}>
+    <div
+      className={`chatview ${panel === "doc" || (panel === "preview" && previews.length) ? "with-doc" : ""} ${full && !mobile ? "panel-full" : ""}`}
+    >
       <section className="conversation">
         <header>
+          <button className="icon menu-button only-mobile" onClick={onMenu} aria-label={t("menu")}>
+            ☰
+          </button>
           <h1 onDoubleClick={rename} title={t("doubleClickRename")}>
             {chatTitle(room.name)}
           </h1>
@@ -164,6 +196,11 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
             )}
             {chat.aiBusy && !chat.streaming && <p className="hint thinking">{t("thinking")}</p>}
             {chat.notice && <p className="offline">{chat.notice}</p>}
+            {hint && (
+              <button className="panel-hint" onClick={() => setPanel(hint)}>
+                {t(hint === "doc" ? "docUpdated" : "previewReady")}
+              </button>
+            )}
           </div>
         </div>
 
@@ -193,6 +230,8 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
           previews={previews}
           selectedId={previewId}
           onSelect={setPreviewId}
+          full={full}
+          onToggleFull={() => setFull(!full)}
           onClose={() => setPanel(null)}
           onAskFix={(text) => chat.send(text, true)}
         />
@@ -204,6 +243,8 @@ export function ChatView({ roomId, me, models, onListChanged, onLeft }: {
           me={me}
           versions={versions}
           onVersionsChange={loadVersions}
+          full={full}
+          onToggleFull={() => setFull(!full)}
           onClose={() => setPanel(null)}
         />
       )}

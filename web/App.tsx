@@ -26,6 +26,8 @@ export function App() {
   const [models, setModels] = useState<{ models: string[]; default: string } | null>(null);
   const [current, setCurrent] = useState<string | null>(chatFromHash());
   const [error, setError] = useState<string | null>(null);
+  // Phone: the chat list is a drawer that slides in from the left.
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const loadChats = useCallback(
     () => api<Room[]>("GET", "/rooms").then(setChats, (e) => console.warn("Loading chats failed:", e)),
@@ -39,7 +41,10 @@ export function App() {
         setModels(m);
       })
       .catch((e) => setError(e.message));
-    const onHash = () => setCurrent(chatFromHash());
+    const onHash = () => {
+      setCurrent(chatFromHash());
+      setMenuOpen(false); // chat picked -> close the drawer
+    };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, [loadChats]);
@@ -76,8 +81,14 @@ export function App() {
 
   return (
     <div className="app">
-      <aside className="sidebar">
-        <div className="brand">ZW KI</div>
+      {menuOpen && <div className="backdrop only-mobile" onClick={() => setMenuOpen(false)} />}
+      <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
+        <div className="brand">
+          ZW KI
+          <button className="icon only-mobile" onClick={() => setMenuOpen(false)} aria-label="✕">
+            ✕
+          </button>
+        </div>
         <button className="new" onClick={newChat}>
           {t("newChatButton")}
         </button>
@@ -114,6 +125,7 @@ export function App() {
             roomId={current}
             me={me}
             models={models}
+            onMenu={() => setMenuOpen(true)}
             onListChanged={loadChats}
             onLeft={() => {
               location.hash = "";
@@ -121,7 +133,10 @@ export function App() {
             }}
           />
         ) : (
-          <div className="center">
+          <div className="center home">
+            <button className="icon menu-button only-mobile" onClick={() => setMenuOpen(true)}>
+              ☰ {t("menu")}
+            </button>
             <div>
               <h2>{t("hello", { name: me.name.split(" ")[0]! })}</h2>
               <p className="hint">{t("startHint")}</p>

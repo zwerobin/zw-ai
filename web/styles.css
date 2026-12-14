@@ -236,3 +236,61 @@ main { min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
 .preview-error { flex-shrink: 0; display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--danger-bg); color: var(--danger); font-size: 13px; border-bottom: 1px solid var(--danger-border); }
 .preview-error span { overflow: hidden; text-overflow: ellipsis; }
 .preview-chip { display: inline-flex; gap: 6px; align-items: center; margin: 6px 0 2px; border-radius: 10px; padding: 6px 12px; background: var(--chip-bg); border: 1px solid var(--chip-border); }
+
+/* ---- desktop: document / preview over the whole width ---- */
+.chatview.panel-full { grid-template-columns: 1fr; }
+.chatview.panel-full .conversation { display: none; }
+.only-mobile { display: none !important; }
+.panel-hint { align-self: center; border-radius: 18px; padding: 6px 14px; background: var(--chip-bg); border: 1px solid var(--chip-border); }
+.back { font-size: 14px; padding: 4px 10px; }
+
+/* ---- phone ---- */
+@media (max-width: 760px) {
+  .only-mobile { display: revert !important; }
+  .only-desktop { display: none !important; }
+  .app { grid-template-columns: 1fr; }
+
+  /* chat list as a drawer */
+  .sidebar { position: fixed; z-index: 50; top: 0; bottom: 0; left: 0; width: min(320px, 85vw); transform: translateX(-102%); transition: transform .2s ease;
+    padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .sidebar.open { transform: none; box-shadow: var(--shadow); }
+  .sidebar .brand { display: flex; justify-content: space-between; align-items: center; }
+  .backdrop { position: fixed; inset: 0; z-index: 45; background: var(--overlay); }
+  .item-actions { display: flex; }               /* no hover on touch screens */
+  .item a { padding: 10px 8px; font-size: 15px; }
+  .profile-menu { width: min(300px, calc(85vw - 24px)); }
+
+  /* chat */
+  .home { position: relative; }
+  .home .menu-button { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 10px; }
+  .conversation header { padding: calc(8px + env(safe-area-inset-top)) 10px 8px; gap: 8px; }
+  .menu-button { font-size: 18px; padding: 2px 8px; }
+  .conversation header h1 { flex: 1; min-width: 0; }
+  .people { gap: 4px; }
+  .people .avatar { width: 24px; height: 24px; font-size: 10px; }
+  .column { padding: 16px 12px 8px; gap: 14px; }
+  .msg.user { max-width: 90%; }
+  .thumb { max-width: 160px; }
+  .welcome { margin-top: 6vh; }
+  .composer-wrap { padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); }
+  .composer { padding: 8px 10px 6px; border-radius: 16px; }
+  .composer-bar { flex-wrap: wrap; }
+  .composer-bar select { max-width: 42vw; }
+  /* 16px stops iOS from zooming into the input */
+  .composer textarea, input, select { font-size: 16px; }
+  .invite, .popover { width: min(360px, calc(100vw - 16px)); right: 8px; }
+
+  /* document / preview: a full screen of their own */
+  .chatview.with-doc { grid-template-columns: 1fr; }
+  .chatview .doc { position: fixed; inset: 0; z-index: 40; border-left: none; }
+  .doc-head { padding: calc(8px + env(safe-area-inset-top)) 10px 8px; flex-wrap: wrap; }
+  .doc-head .back { order: -1; }                 /* "← Chat" first, top left */
+  .doc-head strong { flex: 1; }
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; }  /* one swipeable row */
+  .toolbar button { flex-shrink: 0; }
+  .doc-scroll { padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+  .doc-content { padding: 20px 16px; }
+  .preview .doc-head select { max-width: 40vw; }
+  .preview-info { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .modal-body { width: 96vw; max-height: 92vh; }
+}

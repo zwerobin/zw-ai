@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Preview } from "./api";
+import { PanelButtons } from "./DocPanel";
 import { useSettings } from "./settings";
 
 /**
@@ -16,11 +17,13 @@ import { useSettings } from "./settings";
  */
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Modell";
 
-export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, onAskFix }: {
+export function PreviewPanel({ roomId, previews, selectedId, onSelect, full, onToggleFull, onClose, onAskFix }: {
   roomId: string;
   previews: Preview[];
   selectedId: number | null;
   onSelect(id: number): void;
+  full: boolean;
+  onToggleFull(): void;
   onClose(): void;
   onAskFix(text: string): void;
 }) {
@@ -120,9 +123,7 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
         >
           {copied ? "✓" : t("codeButton")}
         </button>
-        <button className="icon" onClick={onClose} title={t("hidePreview")}>
-          ✕
-        </button>
+        <PanelButtons full={full} onToggleFull={onToggleFull} onClose={onClose} closeTitle={t("hidePreview")} />
       </div>
       {error && (
         <div className="preview-error">
@@ -151,7 +152,7 @@ export function PreviewPanel({ roomId, previews, selectedId, onSelect, onClose, 
           <p className="hint center">{t("loadingPreview")}</p>
         )}
       </div>
-      {info && current.kind === "3d" && <div className="preview-info">{info} · {t("previewHelp")}</div>}
+      {info && current.kind === "3d" && <div className="preview-info">{info} · {t(matchMedia("(pointer: coarse)").matches ? "previewHelpTouch" : "previewHelp")}</div>}
     </section>
   );
 }
